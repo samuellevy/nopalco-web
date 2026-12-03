@@ -39,9 +39,14 @@ jobs:
           key: ${{secrets.SSH_KEY}}
           script: |
             export NVM_DIR=~/.nvm
-            source ~/.nvm/nvm.sh
-            cd ${{secrets.TARGET_DIR}}
-            nvm use 20
+            source ~/.nvm/nvm.sh || exit 1
+            cd ${{secrets.TARGET_DIR}} || exit 1
+            nvm install 20.19.0 || exit 1
+            nvm use 20.19.0 || exit 1
+            set -e
+            command -v yarn >/dev/null || npm install -g yarn@1
+            command -v pm2 >/dev/null || npm install -g pm2
+            command -v serve >/dev/null || npm install -g serve
             yarn
             yarn build
             pm2 stop nopalco-front || true

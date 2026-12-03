@@ -10,8 +10,25 @@ import TableHeader from '@tiptap/extension-table-header';
 import TableCell from '@tiptap/extension-table-cell';
 import TextStyle from '@tiptap/extension-text-style';
 import {
-  Bold, Italic, Underline, Strikethrough, List, ListOrdered, Quote, Undo2, Redo2,
-  Table, Rows, Columns, Plus, Minus, Trash2, Eraser, AlignLeft, AlignCenter, AlignRight,
+  Bold,
+  Italic,
+  Underline,
+  Strikethrough,
+  List,
+  ListOrdered,
+  Quote,
+  Undo2,
+  Redo2,
+  Table,
+  Rows,
+  Columns,
+  Plus,
+  Minus,
+  Trash2,
+  Eraser,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
 } from 'lucide-react';
 import { readObservationsDocument, writeObservationsDocument } from './observations-document';
 import * as R from './observations-rich-text.styles';
@@ -19,16 +36,18 @@ import * as R from './observations-rich-text.styles';
 const FontSize = Extension.create({
   name: 'fontSize',
   addGlobalAttributes() {
-    return [{
-      types: ['textStyle'],
-      attributes: {
-        fontSize: {
-          default: null,
-          parseHTML: (element) => element.style.fontSize || null,
-          renderHTML: (attributes) => (attributes.fontSize ? { style: `font-size: ${attributes.fontSize}` } : {}),
+    return [
+      {
+        types: ['textStyle'],
+        attributes: {
+          fontSize: {
+            default: null,
+            parseHTML: (element) => element.style.fontSize || null,
+            renderHTML: (attributes) => (attributes.fontSize ? { style: `font-size: ${attributes.fontSize}` } : {}),
+          },
         },
       },
-    }];
+    ];
   },
 });
 
@@ -49,9 +68,8 @@ const TableFormatting = Extension.create({
               const rgb = match
                 ? [0, 2, 4].map((offset) => parseInt(match[1].slice(offset, offset + 2), 16))
                 : (color.match(/^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/i) || []).slice(1).map(Number);
-              const textColor = rgb.length === 3 && (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000 >= 150
-                ? '#111827'
-                : '#f8fafc';
+              const textColor =
+                rgb.length === 3 && (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000 >= 150 ? '#111827' : '#f8fafc';
               return { style: `background-color: ${color}; color: ${textColor}` };
             },
           },
@@ -149,12 +167,19 @@ export const ObservationsRichText = ({
             disabled={disabled}
             value={editor.getAttributes('textStyle').fontSize || ''}
             onChange={(event) =>
-              editor.chain().focus().setMark('textStyle', { fontSize: event.target.value || null }).removeEmptyTextStyle().run()
+              editor
+                .chain()
+                .focus()
+                .setMark('textStyle', { fontSize: event.target.value || null })
+                .removeEmptyTextStyle()
+                .run()
             }
           >
             <option value="">Padrão</option>
             {[14, 16, 18, 20, 24, 28, 32, 36].map((size) => (
-              <option key={size} value={`${size}px`}>{size}px</option>
+              <option key={size} value={`${size}px`}>
+                {size}px
+              </option>
             ))}
           </R.FontSizeSelect>
           <R.Tool
@@ -244,10 +269,20 @@ export const ObservationsRichText = ({
                 type="button"
                 title={labels[alignment]}
                 aria-label={labels[alignment]}
-                aria-pressed={alignment === 'left' ? !editor.getAttributes('paragraph').textAlign || editor.isActive({ textAlign: 'left' }) : editor.isActive({ textAlign: alignment })}
+                aria-pressed={
+                  alignment === 'left'
+                    ? !editor.getAttributes('paragraph').textAlign || editor.isActive({ textAlign: 'left' })
+                    : editor.isActive({ textAlign: alignment })
+                }
                 disabled={disabled || !editor.isActive('paragraph')}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => editor.chain().focus().updateAttributes('paragraph', { textAlign: alignment === 'left' ? null : alignment }).run()}
+                onClick={() =>
+                  editor
+                    .chain()
+                    .focus()
+                    .updateAttributes('paragraph', { textAlign: alignment === 'left' ? null : alignment })
+                    .run()
+                }
               >
                 <Icon size={18} />
               </R.Tool>
@@ -268,17 +303,32 @@ export const ObservationsRichText = ({
               type="color"
               aria-label="Cor de fundo da célula"
               disabled={disabled || !editor.isActive('table')}
-              value={/^#[0-9a-f]{6}$/i.test(editor.getAttributes('tableCell').backgroundColor || editor.getAttributes('tableHeader').backgroundColor || '')
-                ? editor.getAttributes('tableCell').backgroundColor || editor.getAttributes('tableHeader').backgroundColor
-                : '#493b70'}
-              onPointerDown={() => { colorSelection.current = editor.state.selection.getBookmark(); }}
-              onFocus={() => { colorSelection.current = editor.state.selection.getBookmark(); }}
+              value={
+                /^#[0-9a-f]{6}$/i.test(
+                  editor.getAttributes('tableCell').backgroundColor ||
+                    editor.getAttributes('tableHeader').backgroundColor ||
+                    '',
+                )
+                  ? editor.getAttributes('tableCell').backgroundColor ||
+                    editor.getAttributes('tableHeader').backgroundColor
+                  : '#493b70'
+              }
+              onPointerDown={() => {
+                colorSelection.current = editor.state.selection.getBookmark();
+              }}
+              onFocus={() => {
+                colorSelection.current = editor.state.selection.getBookmark();
+              }}
               onChange={(event) => {
                 const selection = colorSelection.current;
-                editor.chain().command(({ tr }) => {
-                  if (selection) tr.setSelection(selection.resolve(tr.doc));
-                  return true;
-                }).setCellAttribute('backgroundColor', event.target.value).run();
+                editor
+                  .chain()
+                  .command(({ tr }) => {
+                    if (selection) tr.setSelection(selection.resolve(tr.doc));
+                    return true;
+                  })
+                  .setCellAttribute('backgroundColor', event.target.value)
+                  .run();
               }}
             />
           </R.ColorTool>
@@ -300,7 +350,8 @@ export const ObservationsRichText = ({
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => editor.chain().focus().addRowAfter().run()}
           >
-            <Rows size={16} /><Plus size={12} />
+            <Rows size={16} />
+            <Plus size={12} />
           </R.Tool>
           <R.Tool
             type="button"
@@ -310,7 +361,8 @@ export const ObservationsRichText = ({
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => editor.chain().focus().deleteRow().run()}
           >
-            <Rows size={16} /><Minus size={12} />
+            <Rows size={16} />
+            <Minus size={12} />
           </R.Tool>
           <R.RowHeightInput
             key={`${editor.state.selection.from}-${editor.getAttributes('tableRow').height || ''}`}
@@ -344,7 +396,8 @@ export const ObservationsRichText = ({
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => editor.chain().focus().addColumnAfter().run()}
           >
-            <Columns size={16} /><Plus size={12} />
+            <Columns size={16} />
+            <Plus size={12} />
           </R.Tool>
           <R.Tool
             type="button"
@@ -354,7 +407,8 @@ export const ObservationsRichText = ({
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => editor.chain().focus().deleteColumn().run()}
           >
-            <Columns size={16} /><Minus size={12} />
+            <Columns size={16} />
+            <Minus size={12} />
           </R.Tool>
           <R.Tool
             type="button"

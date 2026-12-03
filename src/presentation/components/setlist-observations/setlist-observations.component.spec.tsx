@@ -57,10 +57,9 @@ test('uses the saved server value when reopening editing from the song header', 
   fireEvent.click(screen.getByRole('button', { name: 'Salvar observações' }));
 
   await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument());
-  expect(readObservationsDocument(saved.mock.calls[0][0]).content?.map((paragraph) => paragraph.content?.[0]?.text)).toEqual([
-    'Novo texto',
-    'Segunda linha',
-  ]);
+  expect(
+    readObservationsDocument(saved.mock.calls[0][0]).content?.map((paragraph) => paragraph.content?.[0]?.text),
+  ).toEqual(['Novo texto', 'Segunda linha']);
   expect(screen.getByText('NOVO TEXTO')).toBeInTheDocument();
   expect(screen.getByText('SEGUNDA LINHA')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Editar pelo cabeçalho' }));
