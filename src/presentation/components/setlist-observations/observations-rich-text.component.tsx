@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Extension } from '@tiptap/core';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { SelectionBookmark } from '@tiptap/pm/state';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import UnderlineExtension from '@tiptap/extension-underline';
-import TableExtension from '@tiptap/extension-table';
+import TableExtension, { TableView } from '@tiptap/extension-table';
 import TableRow from '@tiptap/extension-table-row';
 import TableHeader from '@tiptap/extension-table-header';
 import TableCell from '@tiptap/extension-table-cell';
@@ -29,9 +30,23 @@ import {
   AlignLeft,
   AlignCenter,
   AlignRight,
+  Merge,
+  Split,
+  PaintBucket,
+  Maximize2,
 } from 'lucide-react';
 import { readObservationsDocument, writeObservationsDocument } from './observations-document';
 import * as R from './observations-rich-text.styles';
+
+class ResizableTableView extends TableView {
+  update(node: ProseMirrorNode) {
+    this.colgroup.querySelectorAll('col').forEach((column) => {
+      column.style.width = '';
+      column.style.minWidth = '';
+    });
+    return super.update(node);
+  }
+}
 
 const FontSize = Extension.create({
   name: 'fontSize',
@@ -117,6 +132,7 @@ export const ObservationsRichText = ({
   toolbarLabel = 'Formatação das observações',
 }: Props) => {
   const colorSelection = useRef<SelectionBookmark | null>(null);
+  const [backgroundColor, setBackgroundColor] = useState('#493b70');
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: false, code: false, codeBlock: false, horizontalRule: false }),
@@ -124,7 +140,7 @@ export const ObservationsRichText = ({
       TextStyle,
       FontSize,
       TableFormatting,
-      TableExtension.configure({ resizable: true, cellMinWidth: 80, handleWidth: 8 }),
+      TableExtension.configure({ resizable: true, cellMinWidth: 80, handleWidth: 8, View: ResizableTableView }),
       TableRow,
       TableHeader,
       TableCell,
@@ -298,21 +314,32 @@ export const ObservationsRichText = ({
           >
             <Table size={18} />
           </R.Tool>
+          <R.Tool
+            type="button"
+            title="Mesclar células"
+            aria-label="Mesclar células"
+            disabled={disabled || !editor.can().mergeCells()}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => editor.chain().focus().mergeCells().run()}
+          >
+            <Merge size={18} />
+          </R.Tool>
+          <R.Tool
+            type="button"
+            title="Separar células"
+            aria-label="Separar células"
+            disabled={disabled || !editor.can().splitCell()}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => editor.chain().focus().splitCell().run()}
+          >
+            <Split size={18} />
+          </R.Tool>
           <R.ColorTool title="Cor de fundo da célula">
             <input
               type="color"
               aria-label="Cor de fundo da célula"
               disabled={disabled || !editor.isActive('table')}
-              value={
-                /^#[0-9a-f]{6}$/i.test(
-                  editor.getAttributes('tableCell').backgroundColor ||
-                    editor.getAttributes('tableHeader').backgroundColor ||
-                    '',
-                )
-                  ? editor.getAttributes('tableCell').backgroundColor ||
-                    editor.getAttributes('tableHeader').backgroundColor
-                  : '#493b70'
-              }
+              value={backgroundColor}
               onPointerDown={() => {
                 colorSelection.current = editor.state.selection.getBookmark();
               }}
@@ -321,17 +348,29 @@ export const ObservationsRichText = ({
               }}
               onChange={(event) => {
                 const selection = colorSelection.current;
+                const color = event.target.value;
+                setBackgroundColor(color);
                 editor
                   .chain()
                   .command(({ tr }) => {
                     if (selection) tr.setSelection(selection.resolve(tr.doc));
                     return true;
                   })
-                  .setCellAttribute('backgroundColor', event.target.value)
+                  .setCellAttribute('backgroundColor', color)
                   .run();
               }}
             />
           </R.ColorTool>
+          <R.Tool
+            type="button"
+            title="Aplicar cor de fundo à célula"
+            aria-label="Aplicar cor de fundo à célula"
+            disabled={disabled || !editor.isActive('table')}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => editor.chain().focus().setCellAttribute('backgroundColor', backgroundColor).run()}
+          >
+            <PaintBucket size={18} />
+          </R.Tool>
           <R.Tool
             type="button"
             title="Remover cor de fundo da célula"
@@ -409,6 +448,39 @@ export const ObservationsRichText = ({
           >
             <Columns size={16} />
             <Minus size={12} />
+          </R.Tool>
+          <R.Tool
+            type="button"
+            title="Largura automática da tabela"
+            aria-label="Largura automática da tabela"
+            disabled={disabled || !editor.isActive('table')}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() =>
+              editor
+                .chain()
+                .command(({ tr }) => {
+                  const anchor = tr.selection.$anchor;
+                  for (let depth = anchor.depth; depth > 0; depth -= 1) {
+                    const node = anchor.node(depth);
+                    if (node.type.name !== 'table') continue;
+                    const tablePosition = anchor.before(depth);
+                    node.descendants((child, position) => {
+                      if (
+                        (child.type.name === 'tableCell' || child.type.name === 'tableHeader') &&
+                        child.attrs.colwidth
+                      ) {
+                        tr.setNodeMarkup(tablePosition + position + 1, undefined, { ...child.attrs, colwidth: null });
+                      }
+                    });
+                    return true;
+                  }
+                  return false;
+                })
+                .focus()
+                .run()
+            }
+          >
+            <Maximize2 size={18} />
           </R.Tool>
           <R.Tool
             type="button"

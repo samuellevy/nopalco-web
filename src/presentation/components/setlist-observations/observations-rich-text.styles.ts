@@ -179,6 +179,14 @@ export const Content = styled.div<{ $editing: boolean }>`
     min-width: 360px;
     margin: 8px 0;
   }
+  .tiptap table:not(:has(col[style^='width:'], col[style*='; width:'])) {
+    min-width: 0 !important;
+  }
+  .tiptap table:not(:has(col[style^='width:'], col[style*='; width:'])) col,
+  .tiptap table:not(:has(col[style^='width:'], col[style*='; width:'])) th,
+  .tiptap table:not(:has(col[style^='width:'], col[style*='; width:'])) td {
+    min-width: 0 !important;
+  }
   .tiptap th,
   .tiptap td {
     position: relative;
