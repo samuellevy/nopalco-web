@@ -57,9 +57,10 @@ test('uses the saved server value when reopening editing from the song header', 
   fireEvent.click(screen.getByRole('button', { name: 'Salvar observações' }));
 
   await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument());
-  expect(readObservationsDocument(saved.mock.calls[0][0])).toEqual(
-    readObservationsDocument('Novo texto\nSegunda linha'),
-  );
+  expect(readObservationsDocument(saved.mock.calls[0][0]).content?.map((paragraph) => paragraph.content?.[0]?.text)).toEqual([
+    'Novo texto',
+    'Segunda linha',
+  ]);
   expect(screen.getByText('NOVO TEXTO')).toBeInTheDocument();
   expect(screen.getByText('SEGUNDA LINHA')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Editar pelo cabeçalho' }));
@@ -187,6 +188,106 @@ test('saves a quote and preserves its indentation when viewing and editing again
   fireEvent.click(screen.getByRole('button', { name: 'Citação / recuo' }));
   expect(getEditor().isActive('blockquote')).toBe(false);
   expect(view.container.querySelector('blockquote')).toBeNull();
+});
+
+test('saves font sizes on selected text and restores the default size', async () => {
+  const saved = jest.fn().mockResolvedValue(undefined);
+  const content = (observations: string, editing: boolean) => (
+    <ThemeProvider theme={defaultTheme}>
+      <SetlistObservations observations={observations} editing={editing} onSave={saved} />
+    </ThemeProvider>
+  );
+  const view = render(content('Texto importante', true));
+  act(() => {
+    getEditor().commands.setTextSelection({ from: 1, to: 6 });
+  });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Tamanho da fonte' }), { target: { value: '28px' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Salvar observações' }));
+  await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+  view.rerender(content(saved.mock.calls[0][0], false));
+  expect(view.container.querySelector('.tiptap span')).toHaveStyle({ fontSize: '28px' });
+  view.rerender(content(saved.mock.calls[0][0], true));
+  act(() => {
+    getEditor().commands.setTextSelection({ from: 1, to: 6 });
+  });
+  expect(screen.getByRole('combobox', { name: 'Tamanho da fonte' })).toHaveValue('28px');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Tamanho da fonte' }), { target: { value: '' } });
+  expect(view.container.querySelector('.tiptap span')).toBeNull();
+});
+
+test('creates, edits, saves and reopens a table', async () => {
+  const saved = jest.fn().mockResolvedValue(undefined);
+  const content = (observations: string, editing: boolean) => (
+    <ThemeProvider theme={defaultTheme}>
+      <SetlistObservations observations={observations} editing={editing} onSave={saved} />
+    </ThemeProvider>
+  );
+  const view = render(content('', true));
+  fireEvent.click(screen.getByRole('button', { name: 'Inserir tabela' }));
+  expect(view.container.querySelectorAll('tr')).toHaveLength(3);
+  fireEvent.click(screen.getByRole('button', { name: 'Adicionar linha' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Adicionar coluna' }));
+  expect(view.container.querySelectorAll('tr')).toHaveLength(4);
+  expect(view.container.querySelectorAll('tr:first-child > *')).toHaveLength(4);
+  act(() => {
+    getEditor().commands.insertContent('Refrão');
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Salvar observações' }));
+  await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+  expect(readObservationsDocument(saved.mock.calls[0][0]).content?.some((node) => node.type === 'table')).toBe(true);
+
+  view.rerender(content(saved.mock.calls[0][0], false));
+  expect(view.container.querySelector('table')).toHaveTextContent('Refrão');
+  view.rerender(content(saved.mock.calls[0][0], true));
+  expect(view.container.querySelector('table')).toHaveTextContent('Refrão');
+  act(() => {
+    getEditor().commands.setTextSelection(3);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Excluir tabela' }));
+  expect(view.container.querySelector('table')).toBeNull();
+});
+
+test('preserves cell background and text alignment when saving and reopening a table', async () => {
+  const saved = jest.fn().mockResolvedValue(undefined);
+  const content = (observations: string, editing: boolean) => (
+    <ThemeProvider theme={defaultTheme}>
+      <SetlistObservations observations={observations} editing={editing} onSave={saved} />
+    </ThemeProvider>
+  );
+  const view = render(content('', true));
+  fireEvent.click(screen.getByRole('button', { name: 'Inserir tabela' }));
+  act(() => {
+    getEditor().commands.insertContent('Refrão');
+  });
+  fireEvent.change(screen.getByLabelText('Cor de fundo da célula'), { target: { value: '#ffee88' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Centralizar' }));
+  expect(view.container.querySelector('th')).toHaveStyle({ backgroundColor: '#ffee88', color: '#111827' });
+  expect(view.container.querySelector('th p')).toHaveStyle({ textAlign: 'center' });
+  act(() => {
+    let cellPosition = 0;
+    getEditor().state.doc.descendants((node, position) => {
+      if (node.type.name === 'tableCell' && !cellPosition) cellPosition = position;
+    });
+    getEditor().commands.setTextSelection(cellPosition + 2);
+    getEditor().commands.insertContent('Verso');
+  });
+  fireEvent.change(screen.getByLabelText('Cor de fundo da célula'), { target: { value: '#123456' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Alinhar à direita' }));
+  expect(view.container.querySelector('td')).toHaveStyle({ backgroundColor: '#123456', color: '#f8fafc' });
+  expect(view.container.querySelector('td p')).toHaveStyle({ textAlign: 'right' });
+  fireEvent.click(screen.getByRole('button', { name: 'Salvar observações' }));
+  await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+  view.rerender(content(saved.mock.calls[0][0], false));
+  expect(view.container.querySelector('th')).toHaveStyle({ backgroundColor: '#ffee88' });
+  expect(view.container.querySelector('th p')).toHaveStyle({ textAlign: 'center' });
+  expect(view.container.querySelector('td')).toHaveStyle({ backgroundColor: '#123456' });
+  expect(view.container.querySelector('td p')).toHaveStyle({ textAlign: 'right' });
+  view.rerender(content(saved.mock.calls[0][0], true));
+  act(() => {
+    getEditor().commands.setTextSelection(4);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Remover cor de fundo da célula' }));
+  expect(view.container.querySelector('th')?.style.backgroundColor).toBe('');
 });
 
 test('shows legacy text and HTML-like content without executing or parsing it', () => {

@@ -21,9 +21,44 @@ export const Toolbar = styled.div`
   border-bottom: 1px solid rgba(167, 139, 250, 0.2);
 `;
 
+export const FontSizeSelect = styled.select`
+  height: 36px;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  background: #1d2232;
+  color: #e6e8ed;
+  &:focus-visible {
+    outline: 2px solid #c4b5fd;
+    outline-offset: 2px;
+  }
+  &:disabled {
+    opacity: 0.4;
+  }
+`;
+
+export const RowHeightInput = styled.input`
+  width: 76px;
+  height: 36px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  background: #1d2232;
+  color: #e6e8ed;
+  &:focus-visible {
+    outline: 2px solid #c4b5fd;
+    outline-offset: 2px;
+  }
+  &:disabled {
+    opacity: 0.4;
+  }
+`;
+
 export const Tool = styled.button`
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 36px;
   height: 36px;
   flex: 0 0 36px;
@@ -49,7 +84,33 @@ export const Tool = styled.button`
   }
 `;
 
+export const ColorTool = styled.label`
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  background: #1d2232;
+
+  input {
+    width: 28px;
+    height: 28px;
+    padding: 2px;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  input:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+`;
+
 export const Content = styled.div<{ $editing: boolean }>`
+  overflow-x: auto;
+
   .tiptap {
     min-height: ${({ $editing }) => ($editing ? '360px' : '0')};
     padding: ${({ $editing }) => ($editing ? '16px' : '0')};
@@ -109,6 +170,46 @@ export const Content = styled.div<{ $editing: boolean }>`
     margin: 8px 0;
     padding-left: 1em;
     border-left: 3px solid #a78bfa;
+  }
+
+  .tiptap table {
+    border-collapse: collapse;
+    table-layout: fixed;
+    width: 100%;
+    min-width: 360px;
+    margin: 8px 0;
+  }
+  .tiptap th,
+  .tiptap td {
+    position: relative;
+    min-width: 80px;
+    padding: 4px 8px;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    vertical-align: top;
+  }
+  .tiptap th {
+    background: rgba(167, 139, 250, 0.15);
+    font-weight: 700;
+  }
+  .tiptap .selectedCell::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: rgba(167, 139, 250, 0.2);
+    pointer-events: none;
+  }
+  .tiptap .column-resize-handle {
+    position: absolute;
+    top: 0;
+    right: -4px;
+    bottom: 0;
+    width: 8px;
+    background: rgba(167, 139, 250, 0.8);
+    pointer-events: none;
+    z-index: 1;
+  }
+  .tiptap.resize-cursor {
+    cursor: col-resize;
   }
 
   @media (max-width: 600px) {
