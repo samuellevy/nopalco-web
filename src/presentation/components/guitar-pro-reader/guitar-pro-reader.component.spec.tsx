@@ -134,7 +134,14 @@ describe('GuitarProReader', () => {
     render(<GuitarProReader filename="song.gp" />);
     await waitFor(() => expect(mockLoad).toHaveBeenCalled());
     expect(screen.getByRole('button', { name: 'Reproduzir' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'Click' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'Click' })).not.toBeChecked();
     act(() => onPlayerReady());
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Click' }));
+    expect(screen.getByRole('checkbox', { name: 'Click' })).toBeChecked();
+    expect(jest.mocked(AlphaTabApi).mock.results[0].value.metronomeVolume).toBe(1);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Click' }));
+    expect(jest.mocked(AlphaTabApi).mock.results[0].value.metronomeVolume).toBe(0);
     fireEvent.click(screen.getByRole('button', { name: 'Reproduzir' }));
     expect(mockPlayPause).toHaveBeenCalledTimes(1);
     act(() => onPlayerStateChanged({ state: 1 }));

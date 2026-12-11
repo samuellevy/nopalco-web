@@ -97,6 +97,7 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [solo, setSolo] = useState(false);
+  const [metronome, setMetronome] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -108,6 +109,7 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
     setPlaying(false);
     setSpeed(1);
     setSolo(false);
+    setMetronome(false);
     if (!filename) {
       setMessage('Nenhum arquivo Guitar Pro foi adicionado a esta música.');
       return;
@@ -188,6 +190,19 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
           >
             <Square size={18} aria-hidden="true" />
           </ThemeButton>
+          <label>
+            <input
+              type="checkbox"
+              checked={metronome}
+              disabled={!playerReady}
+              onChange={(event) => {
+                const enabled = event.target.checked;
+                setMetronome(enabled);
+                if (api.current) api.current.metronomeVolume = enabled ? 1 : 0;
+              }}
+            />
+            Click
+          </label>
           <label>
             Velocidade
             <select

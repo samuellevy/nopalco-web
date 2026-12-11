@@ -11,27 +11,33 @@ jobs:
       - name: Checkout the files
         uses: actions/checkout@v3
 
-      - name: Copy files with SSH
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.19.0'
+          cache: yarn
+
+      - name: Install dependencies and build
+        run: |
+          yarn install --frozen-lockfile
+          yarn build
+
+      - name: Configure production API
+        env:
+          APP_CONFIG: ${{ secrets.ENV_FILE_CONTENT }}
+        run: printf '%s\n' "$APP_CONFIG" > dist/config.js
+
+      - name: Copy build with SSH
         uses: easingthemes/ssh-deploy@main
         env:
           SSH_PRIVATE_KEY: ${{secrets.SSH_KEY}}
           ARGS: "-rltgoDzvO --delete"
-          SOURCE: "./"
+          SOURCE: "dist/"
           REMOTE_HOST: ${{secrets.REMOTE_HOST}}
           REMOTE_USER: ${{secrets.REMOTE_USER}}
-          TARGET: ${{secrets.TARGET_DIR}}
-          EXCLUDE: "/dist/, /node_modules/, **.env, rebuild_app.sh, watcher.sh"
+          TARGET: ${{secrets.TARGET_DIR}}/dist/
 
-      - name: Transfer .env file to EC2
-        uses: appleboy/ssh-action@v0.1.10
-        with:
-          host: ${{secrets.REMOTE_HOST}}
-          username: ${{secrets.REMOTE_USER}}
-          key: ${{secrets.SSH_KEY}}
-          script: |
-            echo "${{secrets.ENV_FILE_CONTENT}}" > ${{secrets.TARGET_DIR}}/public/config.js
-
-      - name: Rebuild and Restart App with PM2
+      - name: Restart App with PM2
         uses: appleboy/ssh-action@v0.1.10
         with:
           host: ${{secrets.REMOTE_HOST}}
@@ -44,11 +50,8 @@ jobs:
             nvm install 20.19.0 || exit 1
             nvm use 20.19.0 || exit 1
             set -e
-            command -v yarn >/dev/null || npm install -g yarn@1
             command -v pm2 >/dev/null || npm install -g pm2
             command -v serve >/dev/null || npm install -g serve
-            yarn
-            yarn build
             pm2 stop nopalco-front || true
             pm2 delete nopalco-front || true
             # Iniciar o servidor com o PM2
