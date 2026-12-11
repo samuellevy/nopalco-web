@@ -19,6 +19,7 @@ let onMidiLoad: (file: { tracks: { events: { track: number; type: number }[] }[]
 jest.mock('@coderline/alphatab/font/Bravura.woff2?url', () => 'font.woff2', { virtual: true });
 jest.mock('@coderline/alphatab/soundfont/sonivox.sf2?url', () => 'sound.sf2', { virtual: true });
 jest.mock('@coderline/alphatab', () => ({
+  LayoutMode: { Page: 0 },
   PlayerMode: { EnabledSynthesizer: 2 },
   PlayerOutputMode: { WebAudioScriptProcessor: 1 },
   synth: { PlayerState: { Playing: 1 } },
@@ -102,15 +103,15 @@ describe('GuitarProReader', () => {
     const sheet = new ServerStyleSheet();
     const { container } = render(sheet.collectStyles(<GuitarProReader filename="song.gp" />));
     await screen.findByText('Não foi possível carregar o arquivo Guitar Pro.');
-    const score = container.querySelector('[aria-label="Leitor Guitar Pro"] > div:last-child')!;
+    const score = container.querySelector('[aria-label="Partitura Guitar Pro"]')!;
     const darkClass = score.className.split(' ').pop();
     expect(sheet.getStyleTags()).toContain(
-      `.${darkClass}{min-width:0;overflow-x:auto;background:white;color:#111;filter:invert(0.9) hue-rotate(180deg);}`,
+      `.${darkClass}{min-width:0;max-height:min(70vh, 800px);max-height:min(70dvh, 800px);overflow-x:hidden;overflow-y:auto;background:transparent;color:#111;filter:invert(0.9) hue-rotate(180deg);}`,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Usar partitura clara' }));
     const lightClass = score.className.split(' ').pop();
     expect(sheet.getStyleTags()).toContain(
-      `.${lightClass}{min-width:0;overflow-x:auto;background:white;color:#111;filter:none;}`,
+      `.${lightClass}{min-width:0;max-height:min(70vh, 800px);max-height:min(70dvh, 800px);overflow-x:hidden;overflow-y:auto;background:white;color:#111;filter:none;}`,
     );
     expect(screen.getByRole('button', { name: 'Usar partitura escura' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Usar partitura escura' }));
@@ -123,25 +124,36 @@ describe('GuitarProReader', () => {
     const { unmount } = render(<GuitarProReader filename="song name.gp5" />);
     await waitFor(() => expect(mockLoad).toHaveBeenCalledWith(new Uint8Array([1, 2])));
     expect(global.fetch).toHaveBeenCalledWith('http://api.test/scores/song%20name.gp5');
+    expect(jest.mocked(AlphaTabApi).mock.calls[0][1].player).toEqual(
+      expect.objectContaining({ scrollElement: screen.getByRole('region', { name: 'Partitura Guitar Pro' }) }),
+    );
+    expect(jest.mocked(AlphaTabApi).mock.calls[0][1].display).toEqual({ layoutMode: 0 });
+    expect(screen.getByRole('region', { name: 'Partitura Guitar Pro' })).toHaveAttribute('tabindex', '0');
     const tracks = [
       { name: 'Surdo', index: 0 },
       { name: 'Caixa', index: 1 },
+      { name: 'Tamborim', index: 2 },
     ];
     mockLoad.mockImplementation(() => onScoreLoaded({ tracks }));
     unmount();
     expect(mockDestroy).toHaveBeenCalled();
     render(<GuitarProReader filename="song.gp5" />);
-    await screen.findByRole('combobox', { name: 'Pista Guitar Pro' });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Pista Guitar Pro' }), { target: { value: '1' } });
+    await screen.findByRole('button', { name: 'Partitura: Caixa (2)' });
+    expect(screen.getByRole('button', { name: 'Faixas (3)' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Partitura: Caixa (2)' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Selecionar Caixa (2) para áudio' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Partitura: Caixa (2)' }));
     expect(mockRenderTracks).toHaveBeenCalledWith([tracks[1]]);
     act(() => onPlayerReady());
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Somente esta pista' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Selecionar Caixa (2) para áudio' }));
     expect(mockLoadMidiForScore).toHaveBeenCalledTimes(1);
     const events = [
       { track: 0, type: 128 },
       { track: 0, type: 144 },
       { track: 1, type: 128 },
       { track: 1, type: 144 },
+      { track: 2, type: 128 },
+      { track: 2, type: 144 },
       { track: 0, type: 242 },
       { track: 0, type: 81 },
     ];
@@ -154,22 +166,76 @@ describe('GuitarProReader', () => {
       { track: 0, type: 81 },
     ]);
     act(() => onPlayerReady());
-    fireEvent.change(screen.getByRole('combobox', { name: 'Pista Guitar Pro' }), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Partitura: Surdo (1)' }));
+    expect(mockRenderTracks).toHaveBeenCalledWith([tracks[0]]);
+    expect(mockLoadMidiForScore).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Remover Caixa (2) da seleção de áudio' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Selecionar Surdo (1) para áudio' }));
     expect(mockLoadMidiForScore).toHaveBeenCalledTimes(2);
     const updatedEvents = [
       { track: 0, type: 128 },
       { track: 1, type: 128 },
+      { track: 2, type: 128 },
     ];
     onMidiLoad({ tracks: [{ events: updatedEvents }] });
-    expect(updatedEvents).toEqual([{ track: 0, type: 128 }]);
+    expect(updatedEvents).toEqual([
+      { track: 0, type: 128 },
+      { track: 1, type: 128 },
+    ]);
     act(() => onPlayerReady());
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Somente esta pista' }));
-    const allEvents = [
+    expect(screen.getByRole('button', { name: 'Remover Caixa (2) da seleção de áudio' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Remover Caixa (2) da seleção de áudio' }));
+    const remainingEvents = [
       { track: 0, type: 128 },
       { track: 1, type: 128 },
     ];
+    onMidiLoad({ tracks: [{ events: remainingEvents }] });
+    expect(remainingEvents).toEqual([{ track: 0, type: 128 }]);
+    act(() => onPlayerReady());
+    fireEvent.click(screen.getByRole('button', { name: 'Remover Surdo (1) da seleção de áudio' }));
+    const allEvents = [
+      { track: 0, type: 128 },
+      { track: 1, type: 128 },
+      { track: 2, type: 128 },
+    ];
     onMidiLoad({ tracks: [{ events: allEvents }] });
-    expect(allEvents).toHaveLength(2);
+    expect(allEvents).toHaveLength(3);
+  });
+
+  test('starts the track panel collapsed on mobile and distinguishes duplicate names', async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = jest.fn().mockReturnValue({ matches: false });
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer });
+    mockLoad.mockImplementation(() =>
+      onScoreLoaded({
+        tracks: [
+          { name: 'Caixa', index: 0 },
+          { name: 'Caixa', index: 1 },
+        ],
+      }),
+    );
+    try {
+      render(<GuitarProReader filename="song.gp" />);
+      const toggle = await screen.findByRole('button', { name: 'Faixas (2)' });
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('button', { name: 'Partitura: Caixa (1)' })).not.toBeInTheDocument();
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('button', { name: 'Partitura: Caixa (1)' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: 'Partitura: Caixa (2)' })).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(screen.getByRole('button', { name: 'Partitura: Caixa (2)' }));
+      fireEvent.click(toggle);
+      fireEvent.click(toggle);
+      expect(screen.getByRole('button', { name: 'Partitura: Caixa (2)' })).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 
   test('enables playback when ready and controls play, pause, stop and speed', async () => {
@@ -208,13 +274,13 @@ describe('GuitarProReader', () => {
       }),
     );
     render(<GuitarProReader filename="song.gp" />);
-    await screen.findByRole('checkbox', { name: 'Somente esta pista' });
+    await screen.findByRole('button', { name: 'Selecionar Surdo (1) para áudio' });
     act(() => onPlayerReady());
     act(() => onPlayerStateChanged({ state: 1 }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Somente esta pista' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Selecionar Surdo (1) para áudio' }));
     const player = jest.mocked(AlphaTabApi).mock.results[0].value;
     player.tickPosition = 0;
-    expect(screen.getByRole('checkbox', { name: 'Somente esta pista' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Remover Surdo (1) da seleção de áudio' })).toBeDisabled();
     act(() => onPlayerReady());
     expect(player.tickPosition).toBe(123);
     expect(mockPlay).toHaveBeenCalledTimes(1);
