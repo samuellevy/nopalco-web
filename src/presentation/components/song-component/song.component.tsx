@@ -29,6 +29,7 @@ import { UpdateSongRequest } from '@/domain/usecases/songs/update-song-request';
 import { ModalSongsListComponent } from '@/presentation/components/modal-song-list/modal-song-list.component';
 import FullscreenButtonComponent from '@/presentation/components/fullscreen-button/fullscreen-button.component';
 import SheetMusicPage from '@/presentation/pages/sheet-music/sheet-music.page';
+import GuitarProReader from '@/presentation/components/guitar-pro-reader/guitar-pro-reader.component';
 import { ButtonComponent } from '../button/button';
 import { ModalSongSingers } from '@/presentation/components/modal-song-singers/modal-song-singers.component';
 import { SongConversation } from '@/presentation/components/song-conversation/song-conversation.component';
@@ -44,6 +45,9 @@ interface Content {
   obs?: string;
   scoreFile?: File;
   scoreUpload?: boolean;
+  type?: 'guitar-pro';
+  guitarPro?: string;
+  guitarProFile?: File;
 }
 
 type Props = {
@@ -103,6 +107,7 @@ export const SongComponent: React.FC<Props> = ({
   const [activeBpm, setActiveBpm] = React.useState(false);
   const [localEditMode, setLocalEditMode] = React.useState(false);
   const [sheetMusicMode, setSheetMusicMode] = React.useState(true);
+  const [guitarProMode, setGuitarProMode] = React.useState(false);
   const [localLyricsMode, setLocalLyricsMode] = React.useState(false);
   const [conversationMode, setConversationMode] = React.useState(false);
   const [chordsMusicMode] = React.useState(true);
@@ -129,11 +134,17 @@ export const SongComponent: React.FC<Props> = ({
   };
 
   React.useEffect(() => {
-    if (controlledLyricsMode) setConversationMode(false);
+    if (controlledLyricsMode) {
+      setConversationMode(false);
+      setGuitarProMode(false);
+    }
   }, [controlledLyricsMode]);
 
   React.useEffect(() => {
-    if (observationsMode) setConversationMode(false);
+    if (observationsMode) {
+      setConversationMode(false);
+      setGuitarProMode(false);
+    }
   }, [observationsMode]);
 
   React.useEffect(() => {
@@ -491,6 +502,7 @@ export const SongComponent: React.FC<Props> = ({
       return;
     }
     setConversationMode(false);
+    setGuitarProMode(false);
     if (editMode) {
       if (editSnapshot.current) setSong(editSnapshot.current);
       editSnapshot.current = null;
@@ -508,6 +520,11 @@ export const SongComponent: React.FC<Props> = ({
 
   const handleToggleSheetMusicMode = () => {
     onObservationsModeChange?.(false);
+    if (guitarProMode) {
+      setGuitarProMode(false);
+      setSheetMusicMode(true);
+      return;
+    }
     setSheetMusicMode((prevState) => !prevState);
     // console.log(song.content);
   };
@@ -515,6 +532,7 @@ export const SongComponent: React.FC<Props> = ({
   const handleToggleLyricsMode = () => {
     onObservationsModeChange?.(false);
     setConversationMode(false);
+    setGuitarProMode(false);
     setLyricsMode((prevState) => !prevState);
     // console.log(song.content);
   };
@@ -599,6 +617,24 @@ export const SongComponent: React.FC<Props> = ({
     }));
   };
 
+  const handleGuitarProFile = (file: File | undefined) => {
+    if (!file || saving) return;
+    setSong((previous) => {
+      const content = (previous.content || []) as Content[];
+      const existing = content.find((section) => section.type === 'guitar-pro');
+      const guitarPro = {
+        block: 'Guitar Pro',
+        notes: [],
+        ...existing,
+        type: 'guitar-pro' as const,
+        guitarProFile: file,
+      };
+      return { ...previous, content: [...content.filter((section) => section.type !== 'guitar-pro'), guitarPro] };
+    });
+  };
+
+  const guitarProSection = ((song?.content || []) as Content[]).find((section) => section.type === 'guitar-pro');
+
   const handleAddNote = (noteKey: number) => {
     if (!song?.content || saving) return;
     // preciso adicionar uma nova nota vazia após a notaKey
@@ -626,9 +662,10 @@ export const SongComponent: React.FC<Props> = ({
       const uploadedContent = [...sections];
       for (let index = 0; index < uploadedContent.length; index++) {
         const section = uploadedContent[index];
-        if (!section.scoreFile) continue;
+        const file = section.guitarProFile || section.scoreFile;
+        if (!file) continue;
         const form = new FormData();
-        form.append('file', section.scoreFile);
+        form.append('file', file);
         const response = await fetch(`${window.env.API}/songs/scores`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}` },
@@ -637,14 +674,16 @@ export const SongComponent: React.FC<Props> = ({
         if (!response.ok) throw new Error('Falha ao enviar partitura.');
         const result = await response.json();
         if (typeof result.filename !== 'string' || !result.filename) throw new Error('Resposta de upload inválida.');
-        const { scoreFile, scoreUpload, ...rest } = section;
-        uploadedContent[index] = { ...rest, score: result.filename };
+        const { scoreFile, scoreUpload, guitarProFile, ...rest } = section;
+        uploadedContent[index] = guitarProFile
+          ? { ...rest, guitarPro: result.filename }
+          : { ...rest, score: result.filename };
         setSong((previous) => ({
           ...previous,
           content: previous.content?.map((item, itemIndex) => (itemIndex === index ? uploadedContent[index] : item)),
         }));
       }
-      const cleanedContent = uploadedContent.map(({ scoreFile, scoreUpload, ...section }: Content) => ({
+      const cleanedContent = uploadedContent.map(({ scoreFile, scoreUpload, guitarProFile, ...section }: Content) => ({
         ...section,
         notes:
           section.score && section.notes?.length === 0
@@ -760,6 +799,22 @@ export const SongComponent: React.FC<Props> = ({
                       <Text size={15} aria-hidden="true" /> <span>Letra</span>
                     </S.ToolbarButton>
                   )}
+                  {!editMode && (
+                    <S.ToolbarButton
+                      onClick={() => {
+                        onObservationsModeChange?.(false);
+                        setConversationMode(false);
+                        setLyricsMode(false);
+                        setGuitarProMode((current) => !current);
+                      }}
+                      $active={guitarProMode}
+                      aria-label="Guitar Pro"
+                      aria-pressed={guitarProMode}
+                      title="Guitar Pro"
+                    >
+                      GP
+                    </S.ToolbarButton>
+                  )}
                   {!editMode && isAuthenticated && (
                     <S.ToolbarButton onClick={handleEditButton} aria-label="Editar" title="Editar">
                       <Edit2 size={15} aria-hidden="true" /> <span>Editar</span>
@@ -790,6 +845,7 @@ export const SongComponent: React.FC<Props> = ({
                     <S.ToolbarButton
                       onClick={() => {
                         onObservationsModeChange?.(false);
+                        setGuitarProMode(false);
                         setConversationMode((current) => !current);
                       }}
                       $active={conversationMode}
@@ -840,7 +896,36 @@ export const SongComponent: React.FC<Props> = ({
               </S.CellHeader> */}
             </S.FlexRow>
 
-            {!observationsMode && !conversationMode && (!lyricsMode || editMode) && (
+            {editMode && !observationsMode && !lyricsMode && (
+              <S.ScoreInputLabel>
+                Arquivo Guitar Pro
+                <input
+                  type="file"
+                  accept=".gp,.gp3,.gp4,.gp5,.gpx"
+                  aria-label="Arquivo Guitar Pro"
+                  disabled={saving}
+                  onChange={(event) => handleGuitarProFile(event.target.files?.[0])}
+                />
+                {guitarProSection?.guitarProFile?.name || guitarProSection?.guitarPro || ''}
+                {(song.content || []).some((section) => section.type === 'guitar-pro') && (
+                  <S.EditAction
+                    $variant="remove"
+                    type="button"
+                    disabled={saving}
+                    onClick={() =>
+                      setSong((previous) => ({
+                        ...previous,
+                        content: previous.content?.filter((section) => section.type !== 'guitar-pro'),
+                      }))
+                    }
+                  >
+                    <Trash2 size={16} aria-hidden="true" /> Remover GP
+                  </S.EditAction>
+                )}
+              </S.ScoreInputLabel>
+            )}
+
+            {!observationsMode && !conversationMode && !guitarProMode && (!lyricsMode || editMode) && (
               <S.MetadataRow>
                 <S.CellHeader onClick={() => !editMode && setActiveBpm(!activeBpm)}>
                   {!editMode && (
@@ -916,98 +1001,103 @@ export const SongComponent: React.FC<Props> = ({
             )}
           </S.Header>
 
-          {!observationsMode && !conversationMode && !lyricsMode && chordsMusicMode && (
+          {!observationsMode && !conversationMode && !lyricsMode && !guitarProMode && chordsMusicMode && (
             <S.Content className={isSplitted ? 'splitted' : ''}>
               {song.content &&
-                song.content.map((songSection: Content, keyContent) => (
-                  <S.Section className={isSplitted ? 'splitted' : ''} key={`content-${keyContent}`}>
-                    {editMode ? (
-                      <S.SectionEditor>
-                        <S.CellInput
-                          type="text"
-                          aria-label={`Título do bloco ${keyContent + 1}`}
-                          value={songSection.block}
-                          onChange={(e) => handleUpdateSectionTitle(e, keyContent)}
-                        />
-                        <S.CellInput
-                          type="text"
-                          aria-label={`Observação do bloco ${keyContent + 1}`}
-                          value={songSection.obs || ''}
-                          onChange={(e) => handleUpdateSectionObs(e, keyContent)}
-                        />
-                        <S.EditAction
-                          $variant="remove"
-                          type="button"
-                          onClick={() => handleRemoveSection(keyContent)}
-                          disabled={saving}
-                        >
-                          <Trash2 size={16} aria-hidden="true" /> Remover
-                        </S.EditAction>
-                        <S.EditAction
-                          $variant="add"
-                          type="button"
-                          onClick={() => handleAddScore(keyContent)}
-                          disabled={saving}
-                        >
-                          <Upload size={16} aria-hidden="true" /> Partitura depois
-                        </S.EditAction>
-                        {(songSection.score || songSection.scoreUpload) && (
-                          <S.ScoreInputLabel>
-                            Arquivo da partitura {keyContent + 1}
-                            <input
-                              type="file"
-                              accept=".xml,.musicxml,.mxl"
-                              aria-label={`Arquivo da partitura ${keyContent + 1}`}
-                              disabled={saving}
-                              onChange={(event) => handleScoreFile(event.target.files?.[0], keyContent)}
-                            />
-                            {songSection.scoreFile?.name || songSection.score || ''}
-                          </S.ScoreInputLabel>
-                        )}
-                      </S.SectionEditor>
-                    ) : (
-                      <>
-                        <S.SectionTitle
-                          $isBold={isStringBetweenAsterisks(songSection.block)}
-                          $isUnderline={isStringBetweenUnderscores(songSection.block)}
-                        >
-                          <span>{removeAsterisksAndUnderscores(songSection.block)}</span>
-                        </S.SectionTitle>
-                        {songSection.obs && <S.SectionObs>{songSection.obs}</S.SectionObs>}
-                      </>
-                    )}
-                    <S.Grid>
-                      {songSection.score ? (
-                        <S.FullGridItem hidden={!sheetMusicMode}>
-                          <SheetMusicPage sheet={songSection.score} />
-                        </S.FullGridItem>
-                      ) : null}
-                      {!songSection.score &&
-                        songSection.notes?.map((note: string | [string, string], noteKey) => (
-                          <S.Cell key={`${noteKey}`}>
-                            {editMode && (
-                              <S.CellInputValue>
-                                <S.CellInput
-                                  type="text"
-                                  value={typeof note === 'string' ? note : `${note[0]} ${note[1]}`}
-                                  onChange={(e) => handleUpdateNote(e, noteKey, keyContent)}
-                                  onDoubleClick={() => handleAddNote(noteKey)}
-                                />
-                              </S.CellInputValue>
-                            )}
-                            {!editMode && (
-                              <S.CellValue>{typeof note === 'string' ? note : `${note[0]} ${note[1]}`}</S.CellValue>
-                            )}
-                          </S.Cell>
-                        ))}
-                    </S.Grid>
-                  </S.Section>
-                ))}
+                song.content.map((songSection: Content, keyContent) =>
+                  songSection.type === 'guitar-pro' ? null : (
+                    <S.Section className={isSplitted ? 'splitted' : ''} key={`content-${keyContent}`}>
+                      {editMode ? (
+                        <S.SectionEditor>
+                          <S.CellInput
+                            type="text"
+                            aria-label={`Título do bloco ${keyContent + 1}`}
+                            value={songSection.block}
+                            onChange={(e) => handleUpdateSectionTitle(e, keyContent)}
+                          />
+                          <S.CellInput
+                            type="text"
+                            aria-label={`Observação do bloco ${keyContent + 1}`}
+                            value={songSection.obs || ''}
+                            onChange={(e) => handleUpdateSectionObs(e, keyContent)}
+                          />
+                          <S.EditAction
+                            $variant="remove"
+                            type="button"
+                            onClick={() => handleRemoveSection(keyContent)}
+                            disabled={saving}
+                          >
+                            <Trash2 size={16} aria-hidden="true" /> Remover
+                          </S.EditAction>
+                          <S.EditAction
+                            $variant="add"
+                            type="button"
+                            onClick={() => handleAddScore(keyContent)}
+                            disabled={saving}
+                          >
+                            <Upload size={16} aria-hidden="true" /> Partitura depois
+                          </S.EditAction>
+                          {(songSection.score || songSection.scoreUpload) && (
+                            <S.ScoreInputLabel>
+                              Arquivo da partitura {keyContent + 1}
+                              <input
+                                type="file"
+                                accept=".xml,.musicxml,.mxl"
+                                aria-label={`Arquivo da partitura ${keyContent + 1}`}
+                                disabled={saving}
+                                onChange={(event) => handleScoreFile(event.target.files?.[0], keyContent)}
+                              />
+                              {songSection.scoreFile?.name || songSection.score || ''}
+                            </S.ScoreInputLabel>
+                          )}
+                        </S.SectionEditor>
+                      ) : (
+                        <>
+                          <S.SectionTitle
+                            $isBold={isStringBetweenAsterisks(songSection.block)}
+                            $isUnderline={isStringBetweenUnderscores(songSection.block)}
+                          >
+                            <span>{removeAsterisksAndUnderscores(songSection.block)}</span>
+                          </S.SectionTitle>
+                          {songSection.obs && <S.SectionObs>{songSection.obs}</S.SectionObs>}
+                        </>
+                      )}
+                      <S.Grid>
+                        {songSection.score ? (
+                          <S.FullGridItem hidden={!sheetMusicMode}>
+                            <SheetMusicPage sheet={songSection.score} />
+                          </S.FullGridItem>
+                        ) : null}
+                        {!songSection.score &&
+                          songSection.notes?.map((note: string | [string, string], noteKey) => (
+                            <S.Cell key={`${noteKey}`}>
+                              {editMode && (
+                                <S.CellInputValue>
+                                  <S.CellInput
+                                    type="text"
+                                    value={typeof note === 'string' ? note : `${note[0]} ${note[1]}`}
+                                    onChange={(e) => handleUpdateNote(e, noteKey, keyContent)}
+                                    onDoubleClick={() => handleAddNote(noteKey)}
+                                  />
+                                </S.CellInputValue>
+                              )}
+                              {!editMode && (
+                                <S.CellValue>{typeof note === 'string' ? note : `${note[0]} ${note[1]}`}</S.CellValue>
+                              )}
+                            </S.Cell>
+                          ))}
+                      </S.Grid>
+                    </S.Section>
+                  ),
+                )}
             </S.Content>
           )}
 
-          {!observationsMode && !conversationMode && !lyricsMode && sheetMusicMode && song && (
+          {!observationsMode && !conversationMode && !lyricsMode && !guitarProMode && sheetMusicMode && song && (
             <SheetMusicPage song={song} />
+          )}
+          {!observationsMode && !conversationMode && !lyricsMode && guitarProMode && (
+            <GuitarProReader filename={guitarProSection?.guitarPro} />
           )}
           {!observationsMode && !conversationMode && lyricsMode && song && (
             <S.LyricsEditor>

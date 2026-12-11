@@ -35,6 +35,9 @@ export default defineConfig({
       '@': '/src',
     },
   },
+  optimizeDeps: {
+    exclude: ['@coderline/alphatab'],
+  },
   define: envify({
     VITE_STATEMENT_REQUEST_BASE_URL: process.env.VITE_STATEMENT_REQUEST_BASE_URL,
     VITE_VAR_TEST_ENVFILE_DIRECT: process.env.VITE_VAR_TEST_ENVFILE_DIRECT,

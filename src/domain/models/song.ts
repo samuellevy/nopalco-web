@@ -5,6 +5,8 @@ export interface Content {
   notes: (string | [string, string])[];
   score?: string;
   obs?: string;
+  type?: 'guitar-pro';
+  guitarPro?: string;
 }
 
 export interface Song {

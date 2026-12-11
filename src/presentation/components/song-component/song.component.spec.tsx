@@ -41,6 +41,11 @@ jest.mock('@/presentation/pages/sheet-music/sheet-music.page', () => ({
   default: () => null,
 }));
 
+jest.mock('@/presentation/components/guitar-pro-reader/guitar-pro-reader.component', () => ({
+  __esModule: true,
+  default: ({ filename }: { filename?: string }) => <div>GP: {filename || 'sem arquivo'}</div>,
+}));
+
 jest.mock('@/presentation/components/modal-song-list/modal-song-list.component', () => ({
   ModalSongsListComponent: () => null,
 }));
@@ -93,6 +98,59 @@ const renderSong = (
 };
 
 describe('SongComponent score uploads', () => {
+  test('uploads a Guitar Pro file, saves its reference, and opens it in GP mode', async () => {
+    window.env = { API: 'http://api.test' };
+    const originalFetch = global.fetch;
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ filename: 'song-unique.gp5' }) });
+    global.fetch = fetchMock;
+    try {
+      const updateSong = jest.fn().mockResolvedValue(undefined);
+      renderSong('C', null, 'Verse', updateSong);
+      fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+      const file = new File(['gp'], 'song.gp5');
+      fireEvent.change(screen.getByLabelText('Arquivo Guitar Pro'), { target: { files: [file] } });
+      fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+      await waitFor(() => expect(updateSong).toHaveBeenCalled());
+      expect(fetchMock.mock.calls[0][1].body.get('file')).toBe(file);
+      expect(JSON.parse(updateSong.mock.calls[0][1].content)).toEqual([
+        { block: 'Verse', notes: ['C/E'] },
+        { block: 'Guitar Pro', notes: [], type: 'guitar-pro', guitarPro: 'song-unique.gp5' },
+      ]);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Guitar Pro' })).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'Guitar Pro' }));
+      expect(screen.getByText('GP: song-unique.gp5')).toBeInTheDocument();
+      expect(screen.queryByText('Verse')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Letra' }));
+      expect(screen.queryByText('GP: song-unique.gp5')).not.toBeInTheDocument();
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  test('allows removing an existing Guitar Pro file or cancelling the removal', async () => {
+    const updateSong = jest.fn().mockResolvedValue(undefined);
+    renderSong('C', null, 'Verse', updateSong, '', [
+      { block: 'Verse', notes: ['C'] },
+      { block: 'Guitar Pro', notes: [], type: 'guitar-pro', guitarPro: 'song.gp' },
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remover GP' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guitar Pro' }));
+    expect(screen.getByText('GP: song.gp')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remover GP' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(updateSong).toHaveBeenCalled());
+    expect(JSON.parse(updateSong.mock.calls[0][1].content)).toEqual([{ block: 'Verse', notes: ['C'] }]);
+  });
+
+  test('shows the GP view even without an uploaded file', () => {
+    renderSong();
+    fireEvent.click(screen.getByRole('button', { name: 'Guitar Pro' }));
+    expect(screen.getByText('GP: sem arquivo')).toBeInTheDocument();
+  });
+
   test('inserts a score before the first section', () => {
     renderSong();
     fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
