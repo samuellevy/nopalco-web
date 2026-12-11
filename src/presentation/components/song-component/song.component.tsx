@@ -4,7 +4,7 @@ import {
   PlusCircle,
   MinusCircle,
   Search,
-  Music4,
+  // Music4,
   Text,
   Home,
   ListMusic,
@@ -106,8 +106,10 @@ export const SongComponent: React.FC<Props> = ({
   const key = dataKey || null;
   const [activeBpm, setActiveBpm] = React.useState(false);
   const [localEditMode, setLocalEditMode] = React.useState(false);
-  const [sheetMusicMode, setSheetMusicMode] = React.useState(true);
-  const [guitarProMode, setGuitarProMode] = React.useState(false);
+  const sheetMusicMode = true;
+  // const [sheetMusicMode, setSheetMusicMode] = React.useState(true);
+  const mode = searchParams.get('mode');
+  const [guitarProMode, setGuitarProMode] = React.useState(() => mode === 'gp');
   const [localLyricsMode, setLocalLyricsMode] = React.useState(false);
   const [conversationMode, setConversationMode] = React.useState(false);
   const [chordsMusicMode] = React.useState(true);
@@ -139,6 +141,10 @@ export const SongComponent: React.FC<Props> = ({
       setGuitarProMode(false);
     }
   }, [controlledLyricsMode]);
+
+  React.useEffect(() => {
+    setGuitarProMode(mode === 'gp');
+  }, [mode]);
 
   React.useEffect(() => {
     if (observationsMode) {
@@ -518,16 +524,15 @@ export const SongComponent: React.FC<Props> = ({
     setIsSplitted((prevState) => !prevState);
   };
 
-  const handleToggleSheetMusicMode = () => {
-    onObservationsModeChange?.(false);
-    if (guitarProMode) {
-      setGuitarProMode(false);
-      setSheetMusicMode(true);
-      return;
-    }
-    setSheetMusicMode((prevState) => !prevState);
-    // console.log(song.content);
-  };
+  // const handleToggleSheetMusicMode = () => {
+  //   onObservationsModeChange?.(false);
+  //   if (guitarProMode) {
+  //     setGuitarProMode(false);
+  //     setSheetMusicMode(true);
+  //     return;
+  //   }
+  //   setSheetMusicMode((prevState) => !prevState);
+  // };
 
   const handleToggleLyricsMode = () => {
     onObservationsModeChange?.(false);
@@ -714,6 +719,7 @@ export const SongComponent: React.FC<Props> = ({
   const handleClickSong = (songId: string) => {
     const params = new URLSearchParams();
     if (setlist) params.set('setlist', setlist);
+    if (mode) params.set('mode', mode);
     navigate(`/songs/${songId}${params.size ? `?${params.toString()}` : ''}`);
     setModalSongsOpen(false);
   };
@@ -726,6 +732,7 @@ export const SongComponent: React.FC<Props> = ({
       handleSelectSetlistItem(item);
     } else {
       const params = new URLSearchParams({ setlistItem: item.id, key: item.key || '' });
+      if (mode) params.set('mode', mode);
       navigate(`/setlists/${setlist}?${params.toString()}`);
     }
   };
@@ -777,7 +784,7 @@ export const SongComponent: React.FC<Props> = ({
                   )}
                 </S.Author>
                 <S.PureFlexRow>
-                  {!editMode && (
+                  {/* {!editMode && (
                     <S.ToolbarButton
                       onClick={handleToggleSheetMusicMode}
                       $active={sheetMusicMode}
@@ -787,7 +794,7 @@ export const SongComponent: React.FC<Props> = ({
                     >
                       <Music4 size={15} aria-hidden="true" /> <span>Partitura</span>
                     </S.ToolbarButton>
-                  )}
+                  )} */}
                   {!editMode && (
                     <S.ToolbarButton
                       onClick={handleToggleLyricsMode}

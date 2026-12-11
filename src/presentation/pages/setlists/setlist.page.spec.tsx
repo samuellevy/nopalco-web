@@ -10,7 +10,7 @@ jest.mock('@/presentation/components/song-component/song.component', () => ({
   SongComponent: () => null,
 }));
 
-const renderSetlist = async (items?: Setlist['items']) => {
+const renderSetlist = async (items?: Setlist['items'], url = '/setlists/setlist-1') => {
   const song: Song = {
     id: 'song-new',
     name: 'Added song',
@@ -46,8 +46,9 @@ const renderSetlist = async (items?: Setlist['items']) => {
       id === 'setlist-copy' ? { ...setlist, id, name: 'Copied show' } : setlist,
     );
 
+  window.history.replaceState({}, '', url);
   render(
-    <MemoryRouter initialEntries={['/setlists/setlist-1']}>
+    <MemoryRouter initialEntries={[url]}>
       <ThemeProvider theme={defaultTheme}>
         <Routes>
           <Route
@@ -67,7 +68,11 @@ const renderSetlist = async (items?: Setlist['items']) => {
     </MemoryRouter>,
   );
 
-  await screen.findByRole('heading', { name: 'Test show' });
+  if (new URL(url, window.location.origin).searchParams.has('setlistItem')) {
+    await screen.findByRole('button', { name: 'Obs' });
+  } else {
+    await screen.findByRole('heading', { name: 'Test show' });
+  }
   return { updateSetlist, createSetlist, loadSetlist };
 };
 
@@ -97,6 +102,54 @@ describe('SetlistPage adding songs', () => {
     jest.useRealTimers();
     localStorage.clear();
     sessionStorage.clear();
+  });
+
+  test('opens observations from mode=obs and preserves the mode while navigating', async () => {
+    jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    await renderSetlist(
+      [
+        { id: 'item-1', order: 1, key: 'C', song: { id: 'song-1', name: 'First song', key: 'C' } },
+        { id: 'item-2', order: 2, key: 'G', song: { id: 'song-2', name: 'Second song', key: 'G' } },
+      ],
+      '/setlists/setlist-1?mode=obs',
+    );
+    fireEvent.click(screen.getByRole('button', { name: /First song/ }));
+    const obs = await screen.findByRole('button', { name: 'Obs' });
+    expect(obs).toHaveAttribute('aria-pressed', 'true');
+    expect(new URLSearchParams(window.location.search).get('mode')).toBe('obs');
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima' }));
+    expect(new URLSearchParams(window.location.search).get('setlistItem')).toBe('item-2');
+    expect(new URLSearchParams(window.location.search).get('mode')).toBe('obs');
+    expect(screen.getByRole('button', { name: 'Obs' })).toHaveAttribute('aria-pressed', 'true');
+    window.history.replaceState({}, '', '/setlists/setlist-1?mode=obs&setlistItem=item-1&key=C');
+    fireEvent.popState(window);
+    expect(screen.queryByRole('button', { name: 'Anterior' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Próxima' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Setlist' }));
+    expect(new URLSearchParams(window.location.search).get('mode')).toBe('obs');
+  });
+
+  test('opens a linked setlist item directly in observation mode', async () => {
+    jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    await renderSetlist(undefined, '/setlists/setlist-1?setlistItem=item-1&mode=obs');
+    expect(screen.getByRole('button', { name: 'Obs' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('preserves mode=gp when moving between setlist items', async () => {
+    jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    await renderSetlist(
+      [
+        { id: 'item-1', order: 1, key: 'C', song: { id: 'song-1', name: 'First song', key: 'C' } },
+        { id: 'item-2', order: 2, key: 'G', song: { id: 'song-2', name: 'Second song', key: 'G' } },
+      ],
+      '/setlists/setlist-1?mode=gp',
+    );
+    fireEvent.click(screen.getByRole('button', { name: /First song/ }));
+    expect(await screen.findByRole('button', { name: 'Obs' })).toHaveAttribute('aria-pressed', 'false');
+    expect(new URLSearchParams(window.location.search).get('mode')).toBe('gp');
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima' }));
+    expect(new URLSearchParams(window.location.search).get('setlistItem')).toBe('item-2');
+    expect(new URLSearchParams(window.location.search).get('mode')).toBe('gp');
   });
 
   test('renders fullscreen without nested buttons in the header', async () => {
@@ -325,7 +378,9 @@ describe('SetlistPage adding songs', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Added song/ }));
     fireEvent.click(
-      within(screen.getByRole('dialog', { name: 'Reordenar músicas' })).getByRole('button', { name: 'Trocar posições' }),
+      within(screen.getByRole('dialog', { name: 'Reordenar músicas' })).getByRole('button', {
+        name: 'Trocar posições',
+      }),
     );
 
     expect(screen.queryByRole('dialog', { name: 'Substituir música do setlist' })).not.toBeInTheDocument();
@@ -419,7 +474,9 @@ describe('SetlistPage adding songs', () => {
     fireEvent.click(screen.getByRole('button', { name: /Existing song/ }), { detail: 1 });
     fireEvent.click(screen.getByRole('button', { name: /Added song/ }), { detail: 2 });
     fireEvent.click(
-      within(screen.getByRole('dialog', { name: 'Reordenar músicas' })).getByRole('button', { name: 'Trocar posições' }),
+      within(screen.getByRole('dialog', { name: 'Reordenar músicas' })).getByRole('button', {
+        name: 'Trocar posições',
+      }),
     );
 
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
@@ -485,7 +542,9 @@ describe('SetlistPage adding songs', () => {
     expect(row).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: /Other song/ }));
     fireEvent.click(
-      within(screen.getByRole('dialog', { name: 'Reordenar músicas' })).getByRole('button', { name: 'Trocar posições' }),
+      within(screen.getByRole('dialog', { name: 'Reordenar músicas' })).getByRole('button', {
+        name: 'Trocar posições',
+      }),
     );
 
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
@@ -538,7 +597,9 @@ describe('SetlistPage adding songs', () => {
       fireEvent.touchEnd(row, { changedTouches: [touch], touches: [] });
     }
     fireEvent.click(
-      within(screen.getByRole('dialog', { name: 'Reordenar músicas' })).getByRole('button', { name: 'Trocar posições' }),
+      within(screen.getByRole('dialog', { name: 'Reordenar músicas' })).getByRole('button', {
+        name: 'Trocar posições',
+      }),
     );
 
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([

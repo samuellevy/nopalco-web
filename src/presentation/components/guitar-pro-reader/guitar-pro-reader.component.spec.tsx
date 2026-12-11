@@ -8,11 +8,13 @@ const mockDestroy = jest.fn();
 const mockRenderTracks = jest.fn();
 const mockPlayPause = jest.fn();
 const mockStop = jest.fn();
-const mockChangeTrackSolo = jest.fn();
-let onScoreLoaded: (score: { tracks: { name: string }[] }) => void;
+const mockLoadMidiForScore = jest.fn();
+const mockPlay = jest.fn();
+let onScoreLoaded: (score: { tracks: { name: string; index: number }[] }) => void;
 let onError: () => void;
 let onPlayerReady: () => void;
 let onPlayerStateChanged: (event: { state: number }) => void;
+let onMidiLoad: (file: { tracks: { events: { track: number; type: number }[] }[] }) => void;
 
 jest.mock('@coderline/alphatab/font/Bravura.woff2?url', () => 'font.woff2', { virtual: true });
 jest.mock('@coderline/alphatab/soundfont/sonivox.sf2?url', () => 'sound.sf2', { virtual: true });
@@ -20,13 +22,21 @@ jest.mock('@coderline/alphatab', () => ({
   PlayerMode: { EnabledSynthesizer: 2 },
   PlayerOutputMode: { WebAudioScriptProcessor: 1 },
   synth: { PlayerState: { Playing: 1 } },
+  midi: { MidiEventType: { NoteOn: 128, NoteOff: 144 } },
   AlphaTabApi: jest.fn().mockImplementation(() => ({
     load: mockLoad,
     destroy: mockDestroy,
     renderTracks: mockRenderTracks,
     playPause: mockPlayPause,
     stop: mockStop,
-    changeTrackSolo: mockChangeTrackSolo,
+    loadMidiForScore: mockLoadMidiForScore,
+    play: mockPlay,
+    tickPosition: 123,
+    midiLoad: {
+      on: (callback: typeof onMidiLoad) => {
+        onMidiLoad = callback;
+      },
+    },
     playerReady: {
       on: (callback: typeof onPlayerReady) => {
         onPlayerReady = callback;
@@ -113,7 +123,10 @@ describe('GuitarProReader', () => {
     const { unmount } = render(<GuitarProReader filename="song name.gp5" />);
     await waitFor(() => expect(mockLoad).toHaveBeenCalledWith(new Uint8Array([1, 2])));
     expect(global.fetch).toHaveBeenCalledWith('http://api.test/scores/song%20name.gp5');
-    const tracks = [{ name: 'Guitarra' }, { name: 'Baixo' }];
+    const tracks = [
+      { name: 'Surdo', index: 0 },
+      { name: 'Caixa', index: 1 },
+    ];
     mockLoad.mockImplementation(() => onScoreLoaded({ tracks }));
     unmount();
     expect(mockDestroy).toHaveBeenCalled();
@@ -123,10 +136,40 @@ describe('GuitarProReader', () => {
     expect(mockRenderTracks).toHaveBeenCalledWith([tracks[1]]);
     act(() => onPlayerReady());
     fireEvent.click(screen.getByRole('checkbox', { name: 'Somente esta pista' }));
-    expect(mockChangeTrackSolo).toHaveBeenCalledWith([tracks[1]], true);
+    expect(mockLoadMidiForScore).toHaveBeenCalledTimes(1);
+    const events = [
+      { track: 0, type: 128 },
+      { track: 0, type: 144 },
+      { track: 1, type: 128 },
+      { track: 1, type: 144 },
+      { track: 0, type: 242 },
+      { track: 0, type: 81 },
+    ];
+    const midi = { tracks: [{ events }] };
+    onMidiLoad(midi);
+    expect(events).toEqual([
+      { track: 1, type: 128 },
+      { track: 1, type: 144 },
+      { track: 0, type: 242 },
+      { track: 0, type: 81 },
+    ]);
+    act(() => onPlayerReady());
     fireEvent.change(screen.getByRole('combobox', { name: 'Pista Guitar Pro' }), { target: { value: '0' } });
-    expect(mockChangeTrackSolo).toHaveBeenCalledWith([tracks[1]], false);
-    expect(mockChangeTrackSolo).toHaveBeenCalledWith([tracks[0]], true);
+    expect(mockLoadMidiForScore).toHaveBeenCalledTimes(2);
+    const updatedEvents = [
+      { track: 0, type: 128 },
+      { track: 1, type: 128 },
+    ];
+    onMidiLoad({ tracks: [{ events: updatedEvents }] });
+    expect(updatedEvents).toEqual([{ track: 0, type: 128 }]);
+    act(() => onPlayerReady());
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Somente esta pista' }));
+    const allEvents = [
+      { track: 0, type: 128 },
+      { track: 1, type: 128 },
+    ];
+    onMidiLoad({ tracks: [{ events: allEvents }] });
+    expect(allEvents).toHaveLength(2);
   });
 
   test('enables playback when ready and controls play, pause, stop and speed', async () => {
@@ -152,6 +195,29 @@ describe('GuitarProReader', () => {
     fireEvent.change(screen.getByLabelText('Velocidade de reprodução'), { target: { value: '0.75' } });
     expect(screen.getByLabelText('Velocidade de reprodução')).toHaveValue('0.75');
     expect(jest.mocked(AlphaTabApi).mock.results[0].value.playbackSpeed).toBe(0.75);
+  });
+
+  test('restores the playback position and resumes after changing solo while playing', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer });
+    mockLoad.mockImplementation(() =>
+      onScoreLoaded({
+        tracks: [
+          { name: 'Surdo', index: 0 },
+          { name: 'Caixa', index: 1 },
+        ],
+      }),
+    );
+    render(<GuitarProReader filename="song.gp" />);
+    await screen.findByRole('checkbox', { name: 'Somente esta pista' });
+    act(() => onPlayerReady());
+    act(() => onPlayerStateChanged({ state: 1 }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Somente esta pista' }));
+    const player = jest.mocked(AlphaTabApi).mock.results[0].value;
+    player.tickPosition = 0;
+    expect(screen.getByRole('checkbox', { name: 'Somente esta pista' })).toBeDisabled();
+    act(() => onPlayerReady());
+    expect(player.tickPosition).toBe(123);
+    expect(mockPlay).toHaveBeenCalledTimes(1);
   });
 
   test('reports failed downloads and invalid Guitar Pro files', async () => {

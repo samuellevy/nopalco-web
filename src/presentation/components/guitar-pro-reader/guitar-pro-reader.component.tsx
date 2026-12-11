@@ -89,6 +89,8 @@ type Props = { filename?: string };
 const GuitarProReader: React.FC<Props> = ({ filename }) => {
   const container = useRef<HTMLDivElement>(null);
   const api = useRef<AlphaTabApi | null>(null);
+  const soloTrack = useRef<number | null>(null);
+  const pendingPlayback = useRef<{ tick: number; playing: boolean } | null>(null);
   const [tracks, setTracks] = useState<model.Track[]>([]);
   const [selectedTrack, setSelectedTrack] = useState(0);
   const [message, setMessage] = useState('');
@@ -110,6 +112,8 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
     setSpeed(1);
     setSolo(false);
     setMetronome(false);
+    soloTrack.current = null;
+    pendingPlayback.current = null;
     if (!filename) {
       setMessage('Nenhum arquivo Guitar Pro foi adicionado a esta música.');
       return;
@@ -134,7 +138,14 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
         });
         api.current = instance;
         instance.playerReady.on(() => {
-          if (!cancelled) setPlayerReady(true);
+          if (cancelled || !instance) return;
+          const pending = pendingPlayback.current;
+          pendingPlayback.current = null;
+          if (pending) {
+            instance.tickPosition = pending.tick;
+            if (pending.playing) instance.play();
+          }
+          setPlayerReady(true);
         });
         instance.playerStateChanged.on((event) => {
           if (!cancelled) setPlaying(event.state === alphaTab.synth.PlayerState.Playing);
@@ -144,6 +155,21 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
           scoreLoaded = true;
           setTracks(score.tracks);
           setMessage('');
+        });
+        instance.midiLoad.on((midiFile) => {
+          if (soloTrack.current === null) return;
+          for (const track of midiFile.tracks) {
+            for (let index = track.events.length - 1; index >= 0; index--) {
+              const event = track.events[index];
+              if (
+                event.track !== soloTrack.current &&
+                (event.type === alphaTab.midi.MidiEventType.NoteOn ||
+                  event.type === alphaTab.midi.MidiEventType.NoteOff)
+              ) {
+                track.events.splice(index, 1);
+              }
+            }
+          }
         });
         instance.error.on(() => {
           if (!cancelled) {
@@ -166,6 +192,15 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
       api.current = null;
     };
   }, [filename]);
+
+  const updateSoloTrack = (trackIndex: number | null) => {
+    const player = api.current;
+    if (!player || !playerReady) return;
+    pendingPlayback.current = { tick: player.tickPosition, playing };
+    soloTrack.current = trackIndex;
+    setPlayerReady(false);
+    player.loadMidiForScore();
+  };
 
   return (
     <Reader aria-label="Leitor Guitar Pro">
@@ -228,12 +263,10 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
               <select
                 aria-label="Pista Guitar Pro"
                 value={selectedTrack}
+                disabled={!playerReady}
                 onChange={(event) => {
                   const index = Number(event.target.value);
-                  if (solo) {
-                    api.current?.changeTrackSolo([tracks[selectedTrack]], false);
-                    api.current?.changeTrackSolo([tracks[index]], true);
-                  }
+                  if (solo) updateSoloTrack(tracks[index].index);
                   setSelectedTrack(index);
                   api.current?.renderTracks([tracks[index]]);
                 }}
@@ -254,7 +287,7 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
                 disabled={!playerReady}
                 onChange={(event) => {
                   setSolo(event.target.checked);
-                  api.current?.changeTrackSolo([tracks[selectedTrack]], event.target.checked);
+                  updateSoloTrack(event.target.checked ? tracks[selectedTrack].index : null);
                 }}
               />
               Somente esta pista

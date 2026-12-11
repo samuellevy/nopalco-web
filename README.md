@@ -1,5 +1,14 @@
 # React + TypeScript + Vite
 
+## Modos por URL
+
+- `?mode=gp` abre o leitor Guitar Pro ao visualizar uma música.
+- `?mode=obs` abre as observações do item de uma setlist. Em URLs de música,
+  informe também `setlist` e, para músicas repetidas, `setlistItem`.
+
+Exemplos: `/setlists/ID?setlistItem=ITEM&mode=obs` e
+`/songs/ID?setlist=SETLIST&setlistItem=ITEM&mode=obs`.
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:

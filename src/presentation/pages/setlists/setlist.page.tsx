@@ -61,6 +61,7 @@ export const SetlistPage: React.FC<SetlistProps> = ({
   const { setlistId } = useParams<{ setlistId: string }>();
   const [searchParams] = useSearchParams();
   const position = searchParams.get('position') || null;
+  const mode = searchParams.get('mode');
 
   const [loadingData, setLoadingData] = React.useState(true);
   const [modalSongsOpen, setModalSongsOpen] = React.useState(false);
@@ -98,7 +99,11 @@ export const SetlistPage: React.FC<SetlistProps> = ({
   const [preloadedIndices, setPreloadedIndices] = React.useState<Set<number>>(new Set());
   const [lastLoadedIndex, setLastLoadedIndex] = React.useState<number | null>(null);
   const [lyricsMode, setLyricsMode] = React.useState(false);
-  const [observationsMode, setObservationsMode] = React.useState(false);
+  const [observationsMode, setObservationsMode] = React.useState(() => mode === 'obs');
+
+  React.useEffect(() => {
+    setObservationsMode(mode === 'obs');
+  }, [mode]);
 
   const changeLyricsMode = (active: React.SetStateAction<boolean>) => {
     setObservationsMode(false);
@@ -131,13 +136,22 @@ export const SetlistPage: React.FC<SetlistProps> = ({
     }
   }, [loadSetlistRequest, setlistId]);
 
+  const updateItemUrl = (setlistItem: SetlistItem) => {
+    const params = new URLSearchParams(window.location.search);
+    params.delete('song');
+    params.delete('position');
+    params.set('setlistItem', setlistItem.id);
+    params.set('key', setlistItem.key || '');
+    window.history.pushState({}, '', `/setlists/${setlistId}?${params.toString()}`);
+  };
+
   const handleLinkClick = (setlistItem: SetlistItem) => {
     const index = setlist.items?.findIndex((item) => item.id === setlistItem.id);
     if (index !== undefined && index >= 0) {
       setCurrentSongIndex(index);
       setPreloadedIndices(new Set([index]));
       setLastLoadedIndex(index);
-      window.history.pushState({}, '', `/setlists/${setlistId}?setlistItem=${setlistItem.id}&key=${setlistItem.key}`);
+      updateItemUrl(setlistItem);
     }
   };
 
@@ -223,6 +237,7 @@ export const SetlistPage: React.FC<SetlistProps> = ({
   const handleClickSong = (songId: string) => {
     const params = new URLSearchParams();
     if (setlistId) params.set('setlist', setlistId);
+    if (mode) params.set('mode', mode);
     navigate(`/songs/${songId}${params.size ? `?${params.toString()}` : ''}`);
   };
 
@@ -421,7 +436,12 @@ export const SetlistPage: React.FC<SetlistProps> = ({
     setCurrentSongIndex(null);
     setPreloadedIndices(new Set());
     setLastLoadedIndex(null);
-    window.history.pushState({}, '', `/setlists/${setlistId}`);
+    const params = new URLSearchParams(window.location.search);
+    params.delete('setlistItem');
+    params.delete('song');
+    params.delete('key');
+    const query = params.toString();
+    window.history.pushState({}, '', `/setlists/${setlistId}${query ? `?${query}` : ''}`);
   };
 
   const handleDrop = (dropIndex: number, e: React.DragEvent) => {
@@ -527,6 +547,7 @@ export const SetlistPage: React.FC<SetlistProps> = ({
     setCurrentSongIndex(nextIndex);
     setPreloadedIndices(new Set([nextIndex]));
     setLastLoadedIndex(nextIndex);
+    updateItemUrl(itemsToRender[nextIndex]);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -536,6 +557,7 @@ export const SetlistPage: React.FC<SetlistProps> = ({
     setCurrentSongIndex(prevIndex);
     setPreloadedIndices(new Set([prevIndex]));
     setLastLoadedIndex(prevIndex);
+    updateItemUrl(itemsToRender[prevIndex]);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -580,17 +602,19 @@ export const SetlistPage: React.FC<SetlistProps> = ({
   useEffect(() => {
     const handlePopState = () => {
       const params = new URLSearchParams(window.location.search);
-      const song = params.get('song');
-      if (!song) {
+      const selectedItem = params.get('setlistItem') || params.get('song');
+      if (!selectedItem) {
         setCurrentSongIndex(null);
         setPreloadedIndices(new Set());
+        setLastLoadedIndex(null);
       } else if (setlist && setlist.items) {
-        const setlistItem = setlist.items.find((item) => item.song?.id === song);
+        const setlistItem = setlist.items.find((item) => item.id === selectedItem || item.song?.id === selectedItem);
         if (setlistItem) {
           const index = setlist.items.findIndex((item) => item.id === setlistItem.id);
           if (index >= 0) {
             setCurrentSongIndex(index);
             setPreloadedIndices(new Set([index]));
+            setLastLoadedIndex(index);
           }
         }
       }

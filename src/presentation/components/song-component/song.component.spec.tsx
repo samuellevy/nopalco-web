@@ -38,7 +38,7 @@ afterEach(() => {
 
 jest.mock('@/presentation/pages/sheet-music/sheet-music.page', () => ({
   __esModule: true,
-  default: () => null,
+  default: ({ sheet }: { sheet?: string }) => (sheet ? <div>Partitura: {sheet}</div> : null),
 }));
 
 jest.mock('@/presentation/components/guitar-pro-reader/guitar-pro-reader.component', () => ({
@@ -62,6 +62,7 @@ const renderSong = (
   updateSong = jest.fn().mockResolvedValue(undefined),
   lyrics = 'Primeiro verso\n\nRefrão',
   content: Song['content'] = [{ block: blockTitle, notes: [`${originalKey}/E`] }],
+  url = '/',
 ) => {
   const sheet = new ServerStyleSheet();
   const song: Song = {
@@ -77,7 +78,7 @@ const renderSong = (
 
   render(
     sheet.collectStyles(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[url]}>
         <ThemeProvider theme={defaultTheme}>
           <GlobalStyles />
           <SongComponent
@@ -98,6 +99,31 @@ const renderSong = (
 };
 
 describe('SongComponent score uploads', () => {
+  test('shows MusicXML by default without a Partitura button', () => {
+    renderSong('C', null, 'Verse', undefined, '', [{ block: 'Intro', notes: [], score: 'intro.xml' }]);
+    expect(screen.getByText('Partitura: intro.xml')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Partitura' })).not.toBeInTheDocument();
+  });
+
+  test('opens the GP reader from the URL and allows leaving it', () => {
+    renderSong(
+      'C',
+      null,
+      'Verse',
+      undefined,
+      '',
+      [
+        { block: 'Verse', notes: ['C'] },
+        { block: 'Guitar Pro', notes: [], type: 'guitar-pro', guitarPro: 'song.gp' },
+      ],
+      '/songs/song-1?mode=gp',
+    );
+    expect(screen.getByText('GP: song.gp')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Guitar Pro' }));
+    expect(screen.queryByText('GP: song.gp')).not.toBeInTheDocument();
+    expect(screen.getByText('Verse')).toBeInTheDocument();
+  });
+
   test('uploads a Guitar Pro file, saves its reference, and opens it in GP mode', async () => {
     window.env = { API: 'http://api.test' };
     const originalFetch = global.fetch;
