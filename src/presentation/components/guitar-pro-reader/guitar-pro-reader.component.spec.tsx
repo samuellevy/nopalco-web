@@ -10,20 +10,26 @@ const mockPlayPause = jest.fn();
 const mockStop = jest.fn();
 const mockLoadMidiForScore = jest.fn();
 const mockPlay = jest.fn();
-let onScoreLoaded: (score: { tracks: { name: string; index: number }[] }) => void;
+const mockChangeTrackVolume = jest.fn();
+const makeTrack = (name: string, index: number) => ({
+  name,
+  index,
+  isPercussion: false,
+  playbackInfo: { primaryChannel: index * 2, secondaryChannel: index * 2 + 1, bank: 0, volume: 16 },
+});
+let onScoreLoaded: (score: { tracks: ReturnType<typeof makeTrack>[] }) => void;
 let onError: () => void;
 let onPlayerReady: () => void;
 let onPlayerStateChanged: (event: { state: number }) => void;
-let onMidiLoad: (file: { tracks: { events: { track: number; type: number }[] }[] }) => void;
+let onMidiLoad: (file: { tracks: { events: { track: number; type: number; noteVelocity?: number }[] }[] }) => void;
 
 jest.mock('@coderline/alphatab/font/Bravura.woff2?url', () => 'font.woff2', { virtual: true });
 jest.mock('@coderline/alphatab/soundfont/sonivox.sf2?url', () => 'sound.sf2', { virtual: true });
 jest.mock('@coderline/alphatab', () => ({
-  LayoutMode: { Page: 0 },
   PlayerMode: { EnabledSynthesizer: 2 },
   PlayerOutputMode: { WebAudioScriptProcessor: 1 },
   synth: { PlayerState: { Playing: 1 } },
-  midi: { MidiEventType: { NoteOn: 128, NoteOff: 144 } },
+  midi: { MidiEventType: { NoteOn: 128, NoteOff: 144, ControlChange: 176 } },
   AlphaTabApi: jest.fn().mockImplementation(() => ({
     load: mockLoad,
     destroy: mockDestroy,
@@ -31,6 +37,7 @@ jest.mock('@coderline/alphatab', () => ({
     playPause: mockPlayPause,
     stop: mockStop,
     loadMidiForScore: mockLoadMidiForScore,
+    changeTrackVolume: mockChangeTrackVolume,
     play: mockPlay,
     tickPosition: 123,
     midiLoad: {
@@ -98,6 +105,50 @@ describe('GuitarProReader', () => {
     sheet.seal();
   });
 
+  test('keeps the track panel sticky while the score remains in the page flow', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer });
+    mockLoad.mockImplementation(() =>
+      onScoreLoaded({
+        tracks: [makeTrack('Surdo', 0), makeTrack('Caixa', 1)],
+      }),
+    );
+    const sheet = new ServerStyleSheet();
+    render(sheet.collectStyles(<GuitarProReader filename="song.gp" />));
+    const panel = await screen.findByRole('complementary', { name: 'Faixas Guitar Pro' });
+    const panelClass = panel.className.split(' ').pop();
+    const styles = sheet.getStyleTags();
+    expect(styles).toContain(`.${panelClass}{position:sticky;top:12px;z-index:20;`);
+    expect(styles).toContain(`.${panelClass}{top:60px;margin-bottom:12px;}`);
+    expect(styles).not.toContain(`.${panelClass}{position:sticky;top:12px;z-index:20;min-width:0;max-height:`);
+    expect(styles).toMatch(/@media \(max-width: 768px\)\{\.[\w]+\{display:block;\}/);
+    sheet.seal();
+  });
+
+  test('lets a tall track panel scroll with the page without an internal scrollbar', async () => {
+    const rect = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      height: 10000,
+    } as DOMRect);
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer });
+    mockLoad.mockImplementation(() =>
+      onScoreLoaded({
+        tracks: [makeTrack('Surdo', 0), makeTrack('Caixa', 1)],
+      }),
+    );
+    try {
+      const sheet = new ServerStyleSheet();
+      render(sheet.collectStyles(<GuitarProReader filename="song.gp" />));
+      const panel = await screen.findByRole('complementary', { name: 'Faixas Guitar Pro' });
+      const panelClass = panel.className.split(' ').pop();
+      const styles = sheet.getStyleTags();
+      expect(styles).toContain(`.${panelClass}{position:static;top:12px;z-index:20;`);
+      expect(styles).not.toMatch(new RegExp(`\\.${panelClass}\\{[^}]*overflow`));
+      expect(screen.getByRole('button', { name: 'Partitura: Caixa (2)' })).toBeVisible();
+      sheet.seal();
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
   test('defaults to a dark score and toggles only the score appearance', async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: false });
     const sheet = new ServerStyleSheet();
@@ -106,12 +157,12 @@ describe('GuitarProReader', () => {
     const score = container.querySelector('[aria-label="Partitura Guitar Pro"]')!;
     const darkClass = score.className.split(' ').pop();
     expect(sheet.getStyleTags()).toContain(
-      `.${darkClass}{min-width:0;max-height:min(70vh, 800px);max-height:min(70dvh, 800px);overflow-x:hidden;overflow-y:auto;background:transparent;color:#111;filter:invert(0.9) hue-rotate(180deg);}`,
+      `.${darkClass}{min-width:0;overflow-x:auto;background:transparent;color:#111;filter:invert(0.9) hue-rotate(180deg);}`,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Usar partitura clara' }));
     const lightClass = score.className.split(' ').pop();
     expect(sheet.getStyleTags()).toContain(
-      `.${lightClass}{min-width:0;max-height:min(70vh, 800px);max-height:min(70dvh, 800px);overflow-x:hidden;overflow-y:auto;background:white;color:#111;filter:none;}`,
+      `.${lightClass}{min-width:0;overflow-x:auto;background:white;color:#111;filter:none;}`,
     );
     expect(screen.getByRole('button', { name: 'Usar partitura escura' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Usar partitura escura' }));
@@ -124,16 +175,7 @@ describe('GuitarProReader', () => {
     const { unmount } = render(<GuitarProReader filename="song name.gp5" />);
     await waitFor(() => expect(mockLoad).toHaveBeenCalledWith(new Uint8Array([1, 2])));
     expect(global.fetch).toHaveBeenCalledWith('http://api.test/scores/song%20name.gp5');
-    expect(jest.mocked(AlphaTabApi).mock.calls[0][1].player).toEqual(
-      expect.objectContaining({ scrollElement: screen.getByRole('region', { name: 'Partitura Guitar Pro' }) }),
-    );
-    expect(jest.mocked(AlphaTabApi).mock.calls[0][1].display).toEqual({ layoutMode: 0 });
-    expect(screen.getByRole('region', { name: 'Partitura Guitar Pro' })).toHaveAttribute('tabindex', '0');
-    const tracks = [
-      { name: 'Surdo', index: 0 },
-      { name: 'Caixa', index: 1 },
-      { name: 'Tamborim', index: 2 },
-    ];
+    const tracks = [makeTrack('Surdo', 0), makeTrack('Caixa', 1), makeTrack('Tamborim', 2)];
     mockLoad.mockImplementation(() => onScoreLoaded({ tracks }));
     unmount();
     expect(mockDestroy).toHaveBeenCalled();
@@ -214,10 +256,7 @@ describe('GuitarProReader', () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer });
     mockLoad.mockImplementation(() =>
       onScoreLoaded({
-        tracks: [
-          { name: 'Caixa', index: 0 },
-          { name: 'Caixa', index: 1 },
-        ],
+        tracks: [makeTrack('Caixa', 0), makeTrack('Caixa', 1)],
       }),
     );
     try {
@@ -267,10 +306,7 @@ describe('GuitarProReader', () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer });
     mockLoad.mockImplementation(() =>
       onScoreLoaded({
-        tracks: [
-          { name: 'Surdo', index: 0 },
-          { name: 'Caixa', index: 1 },
-        ],
+        tracks: [makeTrack('Surdo', 0), makeTrack('Caixa', 1)],
       }),
     );
     render(<GuitarProReader filename="song.gp" />);
@@ -284,6 +320,72 @@ describe('GuitarProReader', () => {
     act(() => onPlayerReady());
     expect(player.tickPosition).toBe(123);
     expect(mockPlay).toHaveBeenCalledTimes(1);
+  });
+
+  test('adjusts track gain during playback without reloading MIDI', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer });
+    const tracks = [makeTrack('Surdo', 0), makeTrack('Caixa', 1)];
+    mockLoad.mockImplementation(() => onScoreLoaded({ tracks }));
+    render(<GuitarProReader filename="song.gp" />);
+    const slider = await screen.findByRole('slider', { name: 'Volume de Surdo (1)' });
+    expect(slider).toBeDisabled();
+    expect(slider).toHaveValue('50');
+    act(() => onPlayerReady());
+    act(() => onPlayerStateChanged({ state: 1 }));
+    fireEvent.change(slider, { target: { value: '25' } });
+    expect(slider).toHaveAttribute('aria-valuetext', '25%');
+    expect(mockChangeTrackVolume).toHaveBeenLastCalledWith([tracks[0]], 0.5);
+    fireEvent.change(slider, { target: { value: '75' } });
+    expect(mockChangeTrackVolume).toHaveBeenLastCalledWith([tracks[0]], 1.5);
+    expect(mockLoadMidiForScore).not.toHaveBeenCalled();
+    expect(mockPlay).not.toHaveBeenCalled();
+    expect(slider).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Selecionar Surdo (1) para áudio' }));
+    const soloEvents = [
+      { track: 0, type: 128, noteVelocity: 100 },
+      { track: 1, type: 128, noteVelocity: 100 },
+    ];
+    onMidiLoad({ tracks: [{ events: soloEvents }] });
+    expect(soloEvents).toEqual([{ track: 0, type: 128, noteVelocity: 100 }]);
+    act(() => onPlayerReady());
+    await waitFor(() => expect(mockChangeTrackVolume).toHaveBeenLastCalledWith([tracks[0]], 1.5));
+    fireEvent.change(slider, { target: { value: '0' } });
+    expect(mockChangeTrackVolume).toHaveBeenLastCalledWith([tracks[0]], 0);
+    expect(mockLoadMidiForScore).toHaveBeenCalledTimes(1);
+  });
+
+  test('boosts percussion by default without changing the displayed volume', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer });
+    const drums = { ...makeTrack('Surdo', 0), isPercussion: true };
+    const guitar = makeTrack('Guitarra', 1);
+    mockLoad.mockImplementation(() => onScoreLoaded({ tracks: [drums, guitar] }));
+    render(<GuitarProReader filename="song.gp" />);
+    const slider = await screen.findByRole('slider', { name: 'Volume de Surdo (1)' });
+    expect(slider).toHaveValue('50');
+    act(() => onPlayerReady());
+    await waitFor(() => expect(mockChangeTrackVolume).toHaveBeenCalledWith([drums], 3));
+    expect(mockChangeTrackVolume).not.toHaveBeenCalledWith([guitar], expect.anything());
+    fireEvent.change(slider, { target: { value: '25' } });
+    expect(mockChangeTrackVolume).toHaveBeenLastCalledWith([drums], 1.5);
+    expect(mockLoadMidiForScore).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Selecionar Surdo (1) para áudio' }));
+    act(() => onPlayerReady());
+    await waitFor(() => expect(mockChangeTrackVolume).toHaveBeenLastCalledWith([drums], 1.5));
+    expect(slider).toHaveValue('25');
+  });
+
+  test('shows a slider for a single track and resets its volume when the file changes', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer });
+    mockLoad.mockImplementation(() => onScoreLoaded({ tracks: [makeTrack('Surdo', 0)] }));
+    const { rerender } = render(<GuitarProReader filename="first.gp" />);
+    const slider = await screen.findByRole('slider', { name: 'Volume de Surdo (1)' });
+    act(() => onPlayerReady());
+    fireEvent.change(slider, { target: { value: '35' } });
+    fireEvent.blur(slider);
+    act(() => onPlayerReady());
+    rerender(<GuitarProReader filename="second.gp" />);
+    await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('slider', { name: 'Volume de Surdo (1)' })).toHaveValue('50');
   });
 
   test('reports failed downloads and invalid Guitar Pro files', async () => {

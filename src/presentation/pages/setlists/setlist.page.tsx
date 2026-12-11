@@ -872,7 +872,7 @@ export const SetlistPage: React.FC<SetlistProps> = ({
         </S.SetlistLayout>
       )}
       {currentSongIndex !== null && (
-        <div style={{ width: '100%', overflow: 'auto', paddingBottom: '140px' }}>
+        <div style={{ width: '100%', paddingBottom: '140px' }}>
           {currentSongIndex !== null && itemsToRender[currentSongIndex] && (
             <div
               key={`song-${currentSongIndex}`}

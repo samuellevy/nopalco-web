@@ -2,8 +2,9 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { AlphaTabApi, model } from '@coderline/alphatab';
 import bravuraFont from '@coderline/alphatab/font/Bravura.woff2?url';
 import soundFont from '@coderline/alphatab/soundfont/sonivox.sf2?url';
-import { ChevronDown, ChevronUp, Headphones, ListMusic, Moon, Pause, Play, Square, Sun } from 'lucide-react';
+import { ChevronDown, ChevronUp, Headphones, ListMusic, Moon, Pause, Play, Square, Sun, Volume2 } from 'lucide-react';
 import styled from 'styled-components';
+import { assignTrackChannels, prepareTrackMidi } from './guitar-pro-reader.midi';
 
 const Reader = styled.section`
   min-width: 0;
@@ -89,14 +90,15 @@ const ReaderLayout = styled.div<{ $expanded: boolean }>`
   min-width: 0;
 
   @media (max-width: 768px) {
-    grid-template-columns: minmax(0, 1fr);
+    display: block;
   }
 `;
 
-const TracksPanel = styled.aside`
+const TracksPanel = styled.aside<{ $fitsViewport: boolean }>`
+  position: ${({ $fitsViewport }) => ($fitsViewport ? 'sticky' : 'static')};
+  top: 12px;
+  z-index: 20;
   min-width: 0;
-  max-height: min(60vh, 560px);
-  overflow-y: auto;
   border: 1px solid #343b4f;
   border-radius: 4px;
   background: #171b26;
@@ -106,12 +108,14 @@ const TracksPanel = styled.aside`
   }
 
   @media (max-width: 768px) {
-    max-height: 220px;
+    top: 60px;
+    margin-bottom: 12px;
   }
 `;
 
 const TrackRow = styled.div<{ $selected: boolean }>`
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48px;
   align-items: stretch;
   min-width: 0;
   min-height: 48px;
@@ -167,6 +171,34 @@ const SoloButton = styled(ThemeButton)<{ $active: boolean }>`
   color: ${({ $active }) => ($active ? '#171b26' : '#f8fafc')};
 `;
 
+const TrackVolume = styled.label`
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 10px 10px;
+  color: #a4adbc;
+
+  input {
+    flex: 1;
+    min-width: 0;
+    accent-color: #70c1b3;
+
+    &:focus-visible {
+      outline: 2px solid #a78bfa;
+      outline-offset: 2px;
+    }
+  }
+
+  output {
+    width: 38px;
+    text-align: right;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+`;
+
 const Score = styled.div<{ $dark: boolean }>`
   min-width: 0;
   overflow-x: auto;
@@ -190,11 +222,18 @@ const Score = styled.div<{ $dark: boolean }>`
 `;
 
 type Props = { filename?: string };
+const DEFAULT_TRACK_VOLUME = 50;
+const PERCUSSION_GAIN = 3;
+
+const trackGain = (track: model.Track, volume: number) =>
+  (volume / DEFAULT_TRACK_VOLUME) * (track.isPercussion ? PERCUSSION_GAIN : 1);
 
 const GuitarProReader: React.FC<Props> = ({ filename }) => {
   const container = useRef<HTMLDivElement>(null);
+  const tracksPanel = useRef<HTMLElement>(null);
   const api = useRef<AlphaTabApi | null>(null);
   const soloTracks = useRef<Set<number>>(new Set());
+  const trackVolumes = useRef<Map<number, number>>(new Map());
   const pendingPlayback = useRef<{ tick: number; playing: boolean } | null>(null);
   const tracksPanelId = useId();
   const [tracks, setTracks] = useState<model.Track[]>([]);
@@ -205,14 +244,35 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [solo, setSolo] = useState<Set<number>>(() => new Set());
+  const [volumes, setVolumes] = useState<Map<number, number>>(() => new Map());
   const [metronome, setMetronome] = useState(false);
   const [tracksOpen, setTracksOpen] = useState(
     () => typeof window.matchMedia !== 'function' || window.matchMedia('(min-width: 769px)').matches,
   );
+  const [tracksFitViewport, setTracksFitViewport] = useState(true);
+
+  useEffect(() => {
+    const panel = tracksPanel.current;
+    if (!panel || !tracksOpen) return;
+    const update = () => {
+      const topOffset = window.innerWidth <= 768 ? 60 : 12;
+      setTracksFitViewport(panel.getBoundingClientRect().height <= window.innerHeight - topOffset - 80);
+    };
+    update();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    observer?.observe(panel);
+    window.addEventListener('resize', update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [tracksOpen, tracks.length]);
 
   useEffect(() => {
     let cancelled = false;
     let scoreLoaded = false;
+    let loadedTracks: model.Track[] = [];
+    let percussionTracks = new Set<number>();
     let instance: AlphaTabApi | null = null;
     setTracks([]);
     setSelectedTrack(0);
@@ -220,8 +280,10 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
     setPlaying(false);
     setSpeed(1);
     setSolo(new Set());
+    setVolumes(new Map());
     setMetronome(false);
     soloTracks.current = new Set();
+    trackVolumes.current = new Map();
     pendingPlayback.current = null;
     if (!filename) {
       setMessage('Nenhum arquivo Guitar Pro foi adicionado a esta música.');
@@ -255,6 +317,15 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
             if (pending.playing) instance.play();
           }
           setPlayerReady(true);
+          queueMicrotask(() => {
+            if (cancelled || !instance) return;
+            for (const track of loadedTracks) {
+              const volume = trackVolumes.current.get(track.index);
+              if (track.isPercussion || volume !== undefined) {
+                instance.changeTrackVolume([track], trackGain(track, volume ?? DEFAULT_TRACK_VOLUME));
+              }
+            }
+          });
         });
         instance.playerStateChanged.on((event) => {
           if (!cancelled) setPlaying(event.state === alphaTab.synth.PlayerState.Playing);
@@ -262,23 +333,13 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
         instance.scoreLoaded.on((score) => {
           if (cancelled) return;
           scoreLoaded = true;
+          percussionTracks = assignTrackChannels(score.tracks);
+          loadedTracks = score.tracks;
           setTracks(score.tracks);
           setMessage('');
         });
         instance.midiLoad.on((midiFile) => {
-          if (soloTracks.current.size === 0) return;
-          for (const track of midiFile.tracks) {
-            for (let index = track.events.length - 1; index >= 0; index--) {
-              const event = track.events[index];
-              if (
-                !soloTracks.current.has(event.track) &&
-                (event.type === alphaTab.midi.MidiEventType.NoteOn ||
-                  event.type === alphaTab.midi.MidiEventType.NoteOff)
-              ) {
-                track.events.splice(index, 1);
-              }
-            }
-          }
+          prepareTrackMidi(midiFile, soloTracks.current, percussionTracks, alphaTab.midi);
         });
         instance.error.on(() => {
           if (!cancelled) {
@@ -302,11 +363,10 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
     };
   }, [filename]);
 
-  const updateSoloTracks = (trackIndices: Set<number>) => {
+  const reloadMidi = () => {
     const player = api.current;
     if (!player || !playerReady) return;
     pendingPlayback.current = { tick: player.tickPosition, playing };
-    soloTracks.current = trackIndices;
     setPlayerReady(false);
     player.loadMidiForScore();
   };
@@ -366,7 +426,7 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
               ))}
             </select>
           </label>
-          {tracks.length > 1 && (
+          {tracks.length > 0 && (
             <TracksToggle
               type="button"
               aria-expanded={tracksOpen}
@@ -389,9 +449,15 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
         </Toolbar>
       )}
       {filename && tracks.length > 0 && !playerReady && !message && <p role="status">Carregando áudio...</p>}
-      <ReaderLayout $expanded={tracks.length > 1 && tracksOpen}>
-        {tracks.length > 1 && (
-          <TracksPanel id={tracksPanelId} aria-label="Faixas Guitar Pro" hidden={!tracksOpen}>
+      <ReaderLayout $expanded={tracks.length > 0 && tracksOpen}>
+        {tracks.length > 0 && (
+          <TracksPanel
+            ref={tracksPanel}
+            id={tracksPanelId}
+            aria-label="Faixas Guitar Pro"
+            hidden={!tracksOpen}
+            $fitsViewport={tracksFitViewport}
+          >
             {tracks.map((track, index) => {
               const name = track.name || `Pista ${index + 1}`;
               const isSolo = solo.has(track.index);
@@ -425,11 +491,33 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
                       if (isSolo) nextSolo.delete(track.index);
                       else nextSolo.add(track.index);
                       setSolo(nextSolo);
-                      updateSoloTracks(nextSolo);
+                      soloTracks.current = nextSolo;
+                      reloadMidi();
                     }}
                   >
                     <Headphones size={17} aria-hidden="true" />
                   </SoloButton>
+                  <TrackVolume>
+                    <Volume2 size={15} aria-hidden="true" />
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="5"
+                      aria-label={`Volume de ${trackLabel}`}
+                      aria-valuetext={`${volumes.get(track.index) ?? DEFAULT_TRACK_VOLUME}%`}
+                      value={volumes.get(track.index) ?? DEFAULT_TRACK_VOLUME}
+                      disabled={!playerReady}
+                      onChange={(event) => {
+                        const nextVolumes = new Map(trackVolumes.current);
+                        nextVolumes.set(track.index, Number(event.target.value));
+                        trackVolumes.current = nextVolumes;
+                        setVolumes(nextVolumes);
+                        api.current?.changeTrackVolume([track], trackGain(track, Number(event.target.value)));
+                      }}
+                    />
+                    <output aria-hidden="true">{volumes.get(track.index) ?? DEFAULT_TRACK_VOLUME}%</output>
+                  </TrackVolume>
                 </TrackRow>
               );
             })}

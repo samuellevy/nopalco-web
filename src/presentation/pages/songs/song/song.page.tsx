@@ -109,7 +109,7 @@ export const SongPage: React.FC<Props> = ({
   if (!song || song.id !== songId) return null;
 
   return (
-    <div style={{ width: '100%', overflow: 'auto', paddingBottom: '140px' }}>
+    <div style={{ width: '100%', paddingBottom: '140px' }}>
       <SongComponent
         key={`${songId}:${dataKey || ''}`}
         data={song}
