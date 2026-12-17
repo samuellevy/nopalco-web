@@ -105,6 +105,38 @@ describe('GuitarProReader', () => {
     sheet.seal();
   });
 
+  test('toggles playback with space outside editable controls', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer });
+    mockLoad.mockImplementation(() => onScoreLoaded({ tracks: [makeTrack('Surdo', 0)] }));
+    render(<GuitarProReader filename="song.gp" />);
+    act(() => onPlayerReady());
+
+    const space = new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true });
+    document.dispatchEvent(space);
+    expect(mockPlayPause).toHaveBeenCalledTimes(1);
+    expect(space.defaultPrevented).toBe(true);
+
+    const input = document.createElement('input');
+    document.body.append(input);
+    const inputSpace = new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true });
+    input.dispatchEvent(inputSpace);
+    expect(mockPlayPause).toHaveBeenCalledTimes(1);
+    expect(inputSpace.defaultPrevented).toBe(false);
+    input.remove();
+  });
+
+  test('does not use space for playback while editing', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer });
+    mockLoad.mockImplementation(() => onScoreLoaded({ tracks: [makeTrack('Surdo', 0)] }));
+    render(<GuitarProReader filename="song.gp" editing />);
+    act(() => onPlayerReady());
+
+    const space = new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true });
+    document.dispatchEvent(space);
+    expect(mockPlayPause).not.toHaveBeenCalled();
+    expect(space.defaultPrevented).toBe(false);
+  });
+
   test('keeps the track panel sticky while the score remains in the page flow', async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer });
     mockLoad.mockImplementation(() =>

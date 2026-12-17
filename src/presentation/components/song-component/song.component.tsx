@@ -1104,7 +1104,7 @@ export const SongComponent: React.FC<Props> = ({
             <SheetMusicPage song={song} />
           )}
           {!observationsMode && !conversationMode && !lyricsMode && guitarProMode && (
-            <GuitarProReader filename={guitarProSection?.guitarPro} />
+            <GuitarProReader filename={guitarProSection?.guitarPro} editing={editMode} />
           )}
           {!observationsMode && !conversationMode && lyricsMode && song && (
             <S.LyricsEditor>

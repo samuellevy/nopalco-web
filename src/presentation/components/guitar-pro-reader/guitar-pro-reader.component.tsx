@@ -82,6 +82,21 @@ const TracksToggle = styled.button`
   }
 `;
 
+const TrackPlaybackControls = styled.div`
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px;
+  border-bottom: 1px solid #343b4f;
+
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+`;
+
 const ReaderLayout = styled.div<{ $expanded: boolean }>`
   display: grid;
   grid-template-columns: ${({ $expanded }) => ($expanded ? 'minmax(180px, 232px) minmax(0, 1fr)' : 'minmax(0, 1fr)')};
@@ -221,14 +236,15 @@ const Score = styled.div<{ $dark: boolean }>`
   }
 `;
 
-type Props = { filename?: string };
+type Props = { filename?: string; editing?: boolean };
 const DEFAULT_TRACK_VOLUME = 50;
 const PERCUSSION_GAIN = 3;
 
 const trackGain = (track: model.Track, volume: number) =>
   (volume / DEFAULT_TRACK_VOLUME) * (track.isPercussion ? PERCUSSION_GAIN : 1);
 
-const GuitarProReader: React.FC<Props> = ({ filename }) => {
+const GuitarProReader: React.FC<Props> = ({ filename, editing = false }) => {
+  const reader = useRef<HTMLElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const tracksPanel = useRef<HTMLElement>(null);
   const api = useRef<AlphaTabApi | null>(null);
@@ -250,6 +266,38 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
     () => typeof window.matchMedia !== 'function' || window.matchMedia('(min-width: 769px)').matches,
   );
   const [tracksFitViewport, setTracksFitViewport] = useState(true);
+
+  useEffect(() => {
+    if (!editing) reader.current?.focus({ preventScroll: true });
+  }, [editing]);
+
+  useEffect(() => {
+    if (!filename || editing) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.code !== 'Space' && event.key !== ' ') ||
+        event.repeat ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.defaultPrevented
+      ) {
+        return;
+      }
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        (target.isContentEditable || target.closest('input, textarea, select, button, a, [role="textbox"]'))
+      ) {
+        return;
+      }
+      if (!playerReady || !api.current) return;
+      event.preventDefault();
+      api.current.playPause();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [editing, filename, playerReady]);
 
   useEffect(() => {
     const panel = tracksPanel.current;
@@ -372,41 +420,10 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
   };
 
   return (
-    <Reader aria-label="Leitor Guitar Pro">
+    <Reader ref={reader} tabIndex={-1} aria-label="Leitor Guitar Pro">
       {message && <p role="status">{message}</p>}
       {filename && (
         <Toolbar>
-          <ThemeButton
-            type="button"
-            aria-label={playing ? 'Pausar' : 'Reproduzir'}
-            title={playing ? 'Pausar' : 'Reproduzir'}
-            disabled={!playerReady}
-            onClick={() => api.current?.playPause()}
-          >
-            {playing ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}
-          </ThemeButton>
-          <ThemeButton
-            type="button"
-            aria-label="Parar"
-            title="Parar"
-            disabled={!playerReady}
-            onClick={() => api.current?.stop()}
-          >
-            <Square size={18} aria-hidden="true" />
-          </ThemeButton>
-          <label>
-            <input
-              type="checkbox"
-              checked={metronome}
-              disabled={!playerReady}
-              onChange={(event) => {
-                const enabled = event.target.checked;
-                setMetronome(enabled);
-                if (api.current) api.current.metronomeVolume = enabled ? 1 : 0;
-              }}
-            />
-            Click
-          </label>
           <label>
             Velocidade
             <select
@@ -458,6 +475,39 @@ const GuitarProReader: React.FC<Props> = ({ filename }) => {
             hidden={!tracksOpen}
             $fitsViewport={tracksFitViewport}
           >
+            <TrackPlaybackControls aria-label="Controles de reprodução">
+              <ThemeButton
+                type="button"
+                aria-label={playing ? 'Pausar' : 'Reproduzir'}
+                title={playing ? 'Pausar' : 'Reproduzir'}
+                disabled={!playerReady}
+                onClick={() => api.current?.playPause()}
+              >
+                {playing ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}
+              </ThemeButton>
+              <ThemeButton
+                type="button"
+                aria-label="Parar"
+                title="Parar"
+                disabled={!playerReady}
+                onClick={() => api.current?.stop()}
+              >
+                <Square size={18} aria-hidden="true" />
+              </ThemeButton>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={metronome}
+                  disabled={!playerReady}
+                  onChange={(event) => {
+                    const enabled = event.target.checked;
+                    setMetronome(enabled);
+                    if (api.current) api.current.metronomeVolume = enabled ? 1 : 0;
+                  }}
+                />
+                Click
+              </label>
+            </TrackPlaybackControls>
             {tracks.map((track, index) => {
               const name = track.name || `Pista ${index + 1}`;
               const isSolo = solo.has(track.index);
